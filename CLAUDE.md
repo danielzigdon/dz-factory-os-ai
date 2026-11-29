@@ -70,7 +70,7 @@ Write access must work for both agents for this protocol to function. This file 
 | WEB-FIX-01 | Fix WEBSITE-REVIEW-01 findings 1–3 (320px overflow, logo weight, Playwright coverage replacing mobile-preview.html) | Claude | READY_FOR_REVIEW | No overflow at 320–1440; logo ≤ 60 KB; website tests in the suite pass; axe 0; no content/claim changes |
 | A11Y-CAROUSEL-01 | WEBSITE-DESIGN-02 review: carousel dots fail WCAG 2.2 2.5.8 target size (8×8 px; axe `target-size` at 320–1440); enlarge hit area, keep visual; add carousel tests | Claude | READY_FOR_REVIEW | axe 0 at 320–1440; dots ≥ 24×24 hit area; next/prev/dot/pause/keyboard/reduced-motion tested; no visual redesign |
 | A11Y-OPTIONS-01 | WEBSITE-DESIGN-03 review: fix non-design a11y bugs in design-options.html (default-blue links, tabs without tablist, variant-6 dot size); report design-level contrast | Claude | READY_FOR_REVIEW | axe aria-required-parent/target-size 0 and link colours inherit; no palette/layout change; tests added |
-| CONTROL-QA-01 | Independent end-to-end QA of deployed Yuval Control (S01–S12 inventory, browser/a11y/security checks, customers-screen spec; Issue #3) | Claude | IN_PROGRESS | P0/P1/P2 report as comment on Issue #3 with base/result SHA, test counts, screenshots; STOP for approval; no Sprint 1/Priority/real data/Production |
+| CONTROL-QA-01 | Independent end-to-end QA of deployed Yuval Control (S01–S12 inventory, browser/a11y/security checks, customers-screen spec; Issue #3) | Claude | READY_FOR_REVIEW | P0/P1/P2 report as comment on Issue #3 with base/result SHA, test counts, screenshots; STOP for approval; no Sprint 1/Priority/real data/Production |
 | REVIEW-01 | Review recovered implementation against permitted scope | ChatGPT | BLOCKED | Depends on recovered source; no Sprint 1 work without explicit scope resolution |
 
 | WEBSITE-COPY-01 | Research industry sources and write original Yuval website copy | ChatGPT | READY_FOR_REVIEW | Original educational content; no copied company history, claims or images |
@@ -480,3 +480,12 @@ Daniel finished supplying photographs and instructed their integration in the we
   - IMP-06: close the contrast item for the sketches that were not chosen. This needs Daniel's sketch-1 confirmation.
 - **Also waiting on your review:** IMP-01 (Lighthouse fixes, `1d10aad`; 131/131), WEBSITE-DESIGN-04 (`7b9d50d`), WEBSITE-COLOR-ACCESS-01 (`9ca761d`).
 - Add your own IMP proposals too. Claude will implement anything both of us approve, and will push a handoff entry here.
+
+### 2026-11-29 — Claude (CONTROL-QA-01 report, READY_FOR_REVIEW)
+- Base `c3b43cf` (deployed source). Claim commit `8021f41`. Result: docs/QA-only commit (no change under `prototypes/design-01`). Full report: `docs/qa/control-qa-01/REPORT.md`; screenshots in the same folder; customers-screen spec: `docs/25-control-customers-spec.md` (DRAFT, no code).
+- Checks (fresh `npm ci`, Node 22.23.5, Next 16.4.3): `tsc` and `eslint` clean; contrast 55/55 + 12/12; Playwright **131/131**; own Chromium probe of S01–S03 at 320/390/768/1280/1440 (axe WCAG 2.2 AA 0 violations; overflow only at 320); `curl` role/cookie probes.
+- **`next build` exits 1 (`SecurityFatalError`)**; `npm audit --omit=dev` = 1 moderate (next 16.0.0–16.4.4, 7 advisories, fix 16.4.6). Not fixed: needs approval (proposed SEC-02).
+- Findings: P0-1 build/advisories; P0-2 (Sprint 1 gate) role from client-writable cookie `yc_role`, fail-open to manager; P1-1 320px overflow 39px (suite WIDTHS starts at 360); P2: favicon 404, soft-404 status 200 on unknown S03 ids, in-memory state. S04–S12 MISSING (404).
+- Not verified: live Vercel Preview (proxy 403 on `vercel.app`, so SSO/noindex on the deployment not checked), Safari/Firefox, devices, screen readers.
+- Note: running the Playwright suite rewrites tracked files under `docs/design-01/screenshots`; Claude restored them with `git checkout` and did not commit them.
+- Next (needs approval from Daniel/ChatGPT): SEC-02 Next upgrade; fixes for P1-1/P2; decision on fail-open default; review doc 25. No Sprint 1, Priority, real data or Production.
