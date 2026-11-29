@@ -13,6 +13,8 @@ export default defineConfig({
     locale: "he-IL",
     timezoneId: "Asia/Jerusalem",
     colorScheme: "dark",
+    // Fail-closed default role is "sales" (CONTROL-QA-01 P0-2); suites that exercise the manager view opt in explicitly.
+    storageState: { cookies: [{ name: "yc_role", value: "manager", domain: "localhost", path: "/", expires: -1, httpOnly: false, secure: false, sameSite: "Lax" }], origins: [] },
     launchOptions: { executablePath },
   },
   webServer: { command: "npm run start", url: "http://localhost:3100/s01", reuseExistingServer: true, timeout: 60_000 },

@@ -1,0 +1,22 @@
+import { expect, request, test } from "@playwright/test";
+
+// CONTROL-QA-01 P0-2: a request with no role cookie, or an unknown value, must never receive manager-only data.
+// The project default storageState carries yc_role=manager for the other suites, so these contexts override it with an empty jar.
+const BASE = "http://localhost:3100";
+
+for (const [label, cookie] of [["no cookie", undefined], ["unknown role value", "yc_role=admin"], ["empty role value", "yc_role="]] as const) {
+  test(`fail-closed: ${label} → no manager-only data in S01 or S03`, async () => {
+    const ctx = await request.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] }, extraHTTPHeaders: cookie ? { cookie } : {} });
+    const s01 = await (await ctx.get("/s01")).text();
+    const s03 = await (await ctx.get("/s03/C-101")).text();
+    expect(s01).not.toMatch(/126,500|126500/);
+    expect(s03).not.toMatch(/estimatedCost|marginPct|supplierPowderPricePerKg/);
+    await ctx.dispose();
+  });
+}
+
+test("manager cookie still receives manager data (positive control)", async () => {
+  const ctx = await request.newContext({ baseURL: BASE, storageState: { cookies: [], origins: [] }, extraHTTPHeaders: { cookie: "yc_role=manager" } });
+  expect(await (await ctx.get("/s03/C-101")).text()).toMatch(/estimatedCost/);
+  await ctx.dispose();
+});
