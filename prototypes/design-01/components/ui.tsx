@@ -34,7 +34,7 @@ export function StatCard({ label, value, hint, tone = "neutral", href, icon: Ico
         <span className="text-sm text-text-secondary">{label}</span>
         <Icon aria-hidden size={18} className={tone === "danger" ? "text-danger" : tone === "warning" ? "text-warning" : "text-primary"} />
       </div>
-      <div className={`tabular mt-2 text-[26px] font-bold leading-tight desk:text-[32px] ${tone === "danger" ? "text-danger" : ""}`}>{value}</div>
+      <div className={`tabular mt-2 text-[26px] max-[359px]:text-[22px] font-bold leading-tight desk:text-[32px] ${tone === "danger" ? "text-danger" : ""}`}>{value}</div>
       {hint && <div className="mt-1 text-xs text-text-secondary">{hint}</div>}
     </>
   );

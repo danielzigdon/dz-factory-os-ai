@@ -260,7 +260,9 @@ export function TopBar() {
         <div className="ms-auto flex items-center gap-2">
           <DemoPanel />
           <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-border px-2 py-1 text-xs text-text-secondary">
-            <PlugZap aria-hidden size={13} /> <span className="ltr">Priority</span><span className="max-sm:hidden">:</span> <span>טרם חובר</span>
+            <PlugZap aria-hidden size={13} />
+            {/* Below 360px (WCAG 1.4.10 reflow at 320) the chip keeps only its icon; the text stays for assistive tech. */}
+            <span className="inline-flex items-center gap-1 max-[359px]:sr-only"><span className="ltr">Priority</span><span className="max-sm:hidden">:</span> <span>טרם חובר</span></span>
           </span>
           <Notifications />
         </div>
