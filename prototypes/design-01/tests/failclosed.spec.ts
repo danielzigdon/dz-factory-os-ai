@@ -20,3 +20,13 @@ test("manager cookie still receives manager data (positive control)", async () =
   expect(await (await ctx.get("/s03/C-101")).text()).toMatch(/estimatedCost/);
   await ctx.dispose();
 });
+
+// CONTROL-QA-01 P2-1: the app shell must not log a console error on first load (favicon 404).
+test("app shell: no console errors or failed requests on first load of S01", async ({ page }) => {
+  const bad: string[] = [];
+  page.on("console", (m) => { if (m.type() === "error") bad.push(m.text()); });
+  page.on("response", (r) => { if (r.status() >= 400) bad.push(`${r.status()} ${r.url()}`); });
+  await page.goto("/s01");
+  await page.waitForLoadState("networkidle");
+  expect(bad).toEqual([]);
+});
