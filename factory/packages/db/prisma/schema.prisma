@@ -312,3 +312,12 @@ model Setting {
 
   @@map("settings")
 }
+
+model RateLimitHit {
+  id  String   @id @default(uuid()) @db.Uuid
+  key String
+  at  DateTime @default(now()) @db.Timestamptz
+
+  @@index([key, at])
+  @@map("rate_limit_hits")
+}

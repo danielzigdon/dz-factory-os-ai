@@ -1,7 +1,8 @@
-import { defineConfig, env } from "prisma/config";
+import { defineConfig } from "prisma/config";
 
+// `prisma generate` needs no database; migrations read DATABASE_URL from the environment.
 export default defineConfig({
   schema: "prisma/schema.prisma",
   migrations: { path: "prisma/migrations" },
-  datasource: { url: env("DATABASE_URL") },
+  datasource: { url: process.env.DATABASE_URL ?? "postgresql://localhost:5433/unset" },
 });
