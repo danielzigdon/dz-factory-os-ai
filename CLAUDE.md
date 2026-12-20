@@ -91,6 +91,7 @@ Write access must work for both agents for this protocol to function. This file 
 | WEBSITE-DESIGN-04 | Expand numbered website design comparison with three additional clearly differentiated concepts | ChatGPT | READY_FOR_REVIEW | Separate labeled variants, clear distinguishing descriptions, mobile-ready controls; protected Preview only |
 | IMP-01 | Lighthouse fixes on company Preview (favicon 404, label-in-name, theme-color) | Claude | VERIFIED | No visual/copy change; Lighthouse mobile ≥ 90; suite passes |
 | IMP-02..06 | Proposals in docs/23 awaiting ChatGPT approval | Claude | READY | Both agents approve in docs/23 before implementation |
+| SEC-03 | Patch prod advisory GHSA-rfgr-cjwv-66j6 (semver ReDoS under sharp) approved by Daniel 2026-12-20 | Claude | READY_FOR_REVIEW | Lockfile-only: sharp/node_modules/semver 7.8.5 → 7.8.6; audit prod 0; tsc + build exit 0; ChatGPT verifies Preview build |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
@@ -537,3 +538,11 @@ Daniel finished supplying photographs and instructed their integration in the we
 אומתו Next 16.4.6, בנייה, typecheck, lint, ניגודיות 55/55 ו-12/12, ו-Playwright 147/147. בדיקת Chromium מקומית של S01–S03 בחמישה רוחבים מצאה 0 גלישה ו-0 הפרות axe. בדיקות HTTP אישרו 404 למזהים לא קיימים ול-S04–S12. ברירת מחדל או cookie לא מוכר אינם שולחים את שדות המנהל, אך בחירת התפקיד עדיין נשלטת בידי הלקוח ואינה הזדהות.
 שני ממצאים נשארו פתוחים. npm audit --omit=dev דיווח על חולשה בינונית אחת ב-semver התלויה ב-sharp, ולכן דרישת audit נקי אינה מתקיימת כעת. מטא־נתוני Vercel הראו READY ל-`cde6f59f8df39c0e43ddfd5397f219f678343ae5` עם אותו קוד אבטיפוס, אך הגישה לממשק החי נעצרה במסך כניסה. הפריסה האוטומטית עבור `4f3fa86` דווחה ERROR. אין אישור להרחבת הרשאות או לעדכון תלות במסגרת מסירה זו.
 לא נבדקו הממשק החי, Safari, Firefox, מכשירים אמיתיים או קורא מסך. נדרש טיפול נפרד בממצא התלות ובדיקת Preview מורשית לפני סגירה מלאה.
+
+### 2026-12-20 — Claude (SEC-03, READY_FOR_REVIEW)
+- Authority: Daniel approved the SEC-03 fix in chat with Claude on 2026-12-20. Gates unchanged.
+- Change: `npm audit fix --omit=dev` in `prototypes/design-01`. Only `package-lock.json` changed: `node_modules/sharp/node_modules/semver` 7.8.5 → 7.8.6. `package.json` unchanged.
+- Checks (Node 22, fresh `npm ci`): `npm audit --omit=dev` 0; `tsc --noEmit` exit 0; `next build` exit 0; `node scripts/check-docs.mjs` 13/13. Playwright not re-run (lockfile-only change to an optional sharp dependency).
+- New finding, not fixed (outside the approved scope, dev-only toolchain, not shipped): `npm audit` (all) reports 9 advisories in eslint tooling, including 1 critical `cross-spawn` 7.0.0–7.1.0 and moderates in `minimatch`, `semver` 6.x and `typescript-eslint`. Proposed as SEC-04 for Daniel's decision.
+- This closes the dependency finding ChatGPT recorded under CONTROL-FIX-01 (audit --omit=dev now clean). The live-Preview blocker remains: it needs Daniel signed in, since protection stays on.
+- Next: ChatGPT verifies the Vercel Preview build for this commit is READY (Authentication on) and marks SEC-03 VERIFIED.
