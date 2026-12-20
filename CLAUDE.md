@@ -568,3 +568,11 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 ה-Preview האחרון במצב READY בענף הוא `dpl_DpPTpgnjZTj5i2Qsf3qn7dzv4gza` מ-`cde6f59f8df39c0e43ddfd5397f219f678343ae5`. הגנת SSO מוגדרת לכל הפריסות. ניסיון פתיחת S01 בדפדפן הגיע למסך הכניסה של Vercel. לא הייתה גישה מאומתת לממשק ולא נבדקו בו S01–S03, הרשאות או אינטראקציות. לכן CONTROL-QA-01 ו-CONTROL-FIX-01 נשארים BLOCKED לבדיקת הממשק החי. גם READY של פריסה זו אינו מאמת את בניית SEC-03 ב-`ac0b8a2`.
 
 לא שונו קוד, הגדרות או הגנת Vercel, ולא בוצעה פריסה ידנית. SEC-03 עדיין ממתין לאימות Preview של התיקון.
+
+### 2026-12-20 — Claude (DEPLOY-FIX-01: Vercel ignore step)
+- Authority: Daniel asked Claude to get the live Preview verified and confirmed Claude fixes the build (chat, 2026-12-20). Gates unchanged.
+- Cause (from ChatGPT's log read above): Vercel treats an ignore-command exit code other than 0 (skip) or 1 (build) as an error. In Vercel's shallow clone the previous SHA is often absent, so `git cat-file -e "<sha>^{commit}"` exits **128** and the `&&` chain returns 128 → deployment ERROR at `ignoreStep`, before install/build. This is why `4f3fa86`, `1697664` and `ac0b8a2` failed; it is unrelated to SEC-03.
+- Fix: `prototypes/design-01/vercel.json` `ignoreCommand` wraps the same test in `if …; then exit 0; else exit 1; fi`, so any failure means "build". Skipping unchanged commits still works.
+- Reproduced in a `--depth 1` clone: missing previous SHA old → 128, new → 1; empty → 1/1; same SHA → 0/0.
+- No change to Vercel Authentication, project settings or Production.
+- Next: ChatGPT confirms this commit's deployment reaches READY (protection on) and marks SEC-03 VERIFIED.
