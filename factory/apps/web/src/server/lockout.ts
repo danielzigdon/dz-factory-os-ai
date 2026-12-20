@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { audit } from "./audit";
 import { getSetting } from "./settings";
 
 /** A-02: 5 failures within 15 minutes lock the e-mail for 15 minutes. */
@@ -39,4 +40,17 @@ export async function notifyManagers(eventId: string, body: string) {
     data: managers.map((m) => ({ userId: m.id, eventId, channel: "in_app", body })),
     skipDuplicates: true,
   });
+}
+
+/**
+ * One path for every password failure (sign-in and MFA enrolment): records the attempt and,
+ * when it causes a new lock, writes the account_locked audit and notifies managers (TC-AUTH-07).
+ */
+export async function recordFailedLogin(email: string, ip: string | null): Promise<boolean> {
+  const lockedNow = await recordLoginAttempt(email, ip, false);
+  if (lockedNow) {
+    await audit(db, { actorId: null, entity: "auth", entityId: email, action: "account_locked" });
+    await notifyManagers(`lock:${email}:${Date.now()}`, `נעילת חשבון לאחר ניסיונות כניסה שגויים: ${email}`);
+  }
+  return lockedNow;
 }

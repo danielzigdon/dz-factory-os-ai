@@ -2,6 +2,9 @@
 import { hashPassword } from "better-auth/crypto";
 import { createDb } from "@yc/db";
 import { LEAD, MANAGER, PASSWORD, SALES } from "./fixtures";
+import { assertDisposableDb } from "./db-guard";
+
+assertDisposableDb(process.env.DATABASE_URL ?? "");
 
 const db = createDb();
 

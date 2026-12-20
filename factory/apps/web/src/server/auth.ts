@@ -5,9 +5,8 @@ import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { normalizeEmail, requiresMfa } from "@yc/domain";
 import { db } from "./db";
-import { audit } from "./audit";
 import { DEFAULT_SETTINGS } from "./settings";
-import { recordLoginAttempt, isLocked, notifyManagers } from "./lockout";
+import { recordLoginAttempt, recordFailedLogin, isLocked } from "./lockout";
 import { isLeakedPassword } from "./passwords";
 
 const HOUR = 60 * 60;
@@ -71,11 +70,8 @@ export const auth = betterAuth({
       const failed = returned instanceof APIError;
       if (failed && (returned as APIError).message === "ACCOUNT_LOCKED") return;
       const ip = ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
-      const lockedNow = await recordLoginAttempt(email, ip, !failed);
-      if (lockedNow) {
-        await audit(db, { actorId: null, entity: "auth", entityId: email, action: "account_locked" });
-        await notifyManagers(`lock:${email}:${Date.now()}`, `נעילת חשבון לאחר ניסיונות כניסה שגויים: ${email}`);
-      }
+      if (failed) await recordFailedLogin(email, ip);
+      else await recordLoginAttempt(email, ip, true);
     }),
   },
   databaseHooks: {

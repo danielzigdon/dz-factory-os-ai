@@ -7,7 +7,7 @@ import { audit } from "./audit";
 import { auth } from "./auth";
 import { db } from "./db";
 import { badRequest, tooMany } from "./errors";
-import { isLocked, recordLoginAttempt } from "./lockout";
+import { isLocked, recordFailedLogin } from "./lockout";
 import { hitRateLimit } from "./ratelimit";
 
 const TICKET_MINUTES = 10;
@@ -29,7 +29,7 @@ export async function startEnrolment(emailRaw: string, password: string, now = n
   const account = user && (await db.account.findFirst({ where: { userId: user.id, providerId: "credential" } }));
   const ok = !!account?.password && (await verifyPassword({ hash: account.password, password }));
   if (!ok) {
-    await recordLoginAttempt(email, null, false);
+    await recordFailedLogin(email, null);
     throw badRequest("INVALID_CREDENTIALS");
   }
   // Same answer as a wrong password: do not reveal role or enrolment state.
