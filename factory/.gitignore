@@ -1,0 +1,11 @@
+node_modules
+.next
+.pgdata
+.env
+coverage
+dist
+*.tsbuildinfo
+test-results
+playwright-report
+packages/db/src/generated
+apps/web/next-env.d.ts

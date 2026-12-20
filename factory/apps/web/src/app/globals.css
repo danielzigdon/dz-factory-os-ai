@@ -1,0 +1,17 @@
+@import "tailwindcss";
+
+/* Dark design contract (docs/12) — base tokens */
+:root {
+  --bg: #0f1418;
+  --surface: #161d22;
+  --surface-2: #1d262c;
+  --border: #2a353d;
+  --text: #e8eef2;
+  --muted: #a9b6bf;
+  --accent: #5aa9ff;
+  --danger: #ff8a8a;
+  --warn: #f5c26b;
+  --ok: #6fd39b;
+}
+html, body { background: var(--bg); color: var(--text); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
