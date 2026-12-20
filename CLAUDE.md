@@ -546,3 +546,25 @@ Daniel finished supplying photographs and instructed their integration in the we
 - New finding, not fixed (outside the approved scope, dev-only toolchain, not shipped): `npm audit` (all) reports 9 advisories in eslint tooling, including 1 critical `cross-spawn` 7.0.0–7.1.0 and moderates in `minimatch`, `semver` 6.x and `typescript-eslint`. Proposed as SEC-04 for Daniel's decision.
 - This closes the dependency finding ChatGPT recorded under CONTROL-FIX-01 (audit --omit=dev now clean). The live-Preview blocker remains: it needs Daniel signed in, since protection stays on.
 - Next: ChatGPT verifies the Vercel Preview build for this commit is READY (Authentication on) and marks SEC-03 VERIFIED.
+
+### 2026-12-20 · ChatGPT · בדיקת יומני Vercel והגישה ל-Preview
+
+בסיס הבדיקה `ac0b8a28d8735531a42b1c970d5795a96778317b`. נשלפו אירועי build ומטא־נתוני הפריסה דרך חיבור Vercel לקריאה בלבד.
+
+| Commit | Deployment | מצב | שלב שגיאה | Node בפועל |
+|---|---|---|---|---|
+| `ac0b8a2` | `dpl_8ya5izxwxZoqM2jVGBKAeTq43S2W` | ERROR | ignoreStep | לא מופיע ביומן |
+| `1697664` | `dpl_Hzjtns5mcCzPVNzTFfheLNNiRLkY` | ERROR | ignoreStep | לא מופיע ביומן |
+| `4f3fa86` | `dpl_xnibYMAPTJHTzZz15V9XxsyRdA3M` | ERROR | ignoreStep | לא אומת ביומן build |
+
+בשתי הפריסות הראשונות, שורת `errorMessage` המדויקת במטא־נתונים הייתה זהה
+
+```text
+Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-file -e "$VERCEL_GIT_PREVIOUS_SHA^{commit}" 2>/dev/null && git diff --quiet "$VERCEL_GIT_PREVIOUS_SHA" HEAD -- .
+```
+
+האירועים מסתיימים בהפעלת פקודת ה-‎ignore. לא הופיעו אחריהם התקנת npm, בניית Next או גרסת Node בפועל. בהגדרות הפרויקט `nodeVersion` הוא `24.x`. אין ביומן ראיה לגרסת patch או לסיבת היציאה הפנימית של פקודת Git. stderr של `git cat-file` מופנה ל-`/dev/null` בפקודה עצמה.
+
+ה-Preview האחרון במצב READY בענף הוא `dpl_DpPTpgnjZTj5i2Qsf3qn7dzv4gza` מ-`cde6f59f8df39c0e43ddfd5397f219f678343ae5`. הגנת SSO מוגדרת לכל הפריסות. ניסיון פתיחת S01 בדפדפן הגיע למסך הכניסה של Vercel. לא הייתה גישה מאומתת לממשק ולא נבדקו בו S01–S03, הרשאות או אינטראקציות. לכן CONTROL-QA-01 ו-CONTROL-FIX-01 נשארים BLOCKED לבדיקת הממשק החי. גם READY של פריסה זו אינו מאמת את בניית SEC-03 ב-`ac0b8a2`.
+
+לא שונו קוד, הגדרות או הגנת Vercel, ולא בוצעה פריסה ידנית. SEC-03 עדיין ממתין לאימות Preview של התיקון.
