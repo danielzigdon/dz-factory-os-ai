@@ -67,11 +67,11 @@ Write access must work for both agents for this protocol to function. This file 
 | A11Y-DIALOG-01 | Give each prototype dialog a unique accessible heading and verify assignment | ChatGPT | VERIFIED | Correct accessible name with multiple mounted dialogs; protected Preview only |
 | QA-PREVIEW-01 | Review the three-screen protected demo end-to-end and record acceptance evidence | ChatGPT | READY_FOR_REVIEW | Demo flow evidence, exact limitations and actionable findings; no Sprint 1 |
 | SEC-01 | Upgrade Next.js 16.4.0 → 16.4.3 (critical advisories; `next build` now exits 1) and re-verify the prototype | Claude | VERIFIED | Build exits 0; npm audit has no critical/high; full Playwright + contrast pass; Preview redeploys READY |
-| WEB-FIX-01 | Fix WEBSITE-REVIEW-01 findings 1–3 (320px overflow, logo weight, Playwright coverage replacing mobile-preview.html) | Claude | READY_FOR_REVIEW | No overflow at 320–1440; logo ≤ 60 KB; website tests in the suite pass; axe 0; no content/claim changes |
-| A11Y-CAROUSEL-01 | WEBSITE-DESIGN-02 review: carousel dots fail WCAG 2.2 2.5.8 target size (8×8 px; axe `target-size` at 320–1440); enlarge hit area, keep visual; add carousel tests | Claude | READY_FOR_REVIEW | axe 0 at 320–1440; dots ≥ 24×24 hit area; next/prev/dot/pause/keyboard/reduced-motion tested; no visual redesign |
-| A11Y-OPTIONS-01 | WEBSITE-DESIGN-03 review: fix non-design a11y bugs in design-options.html (default-blue links, tabs without tablist, variant-6 dot size); report design-level contrast | Claude | READY_FOR_REVIEW | axe aria-required-parent/target-size 0 and link colours inherit; no palette/layout change; tests added |
-| CONTROL-QA-01 | Independent end-to-end QA of deployed Yuval Control (S01–S12 inventory, browser/a11y/security checks, customers-screen spec; Issue #3) | Claude | READY_FOR_REVIEW | P0/P1/P2 report as comment on Issue #3 with base/result SHA, test counts, screenshots; STOP for approval; no Sprint 1/Priority/real data/Production |
-| CONTROL-FIX-01 | Fixes from CONTROL-QA-01 approved by Daniel in chat 2026-11-29: SEC-02 (Next 16.4.6), P1-3 (320px), P0-2 (fail-closed default role), P2-1 (icon) | Claude | READY_FOR_REVIEW | Build exit 0, audit prod 0, Playwright 139/139 incl. 320 and fail-closed; ChatGPT verifies and checks Preview; P2-2 (soft 404) and P2-3/4 remain open |
+| WEB-FIX-01 | Fix WEBSITE-REVIEW-01 findings 1–3 (320px overflow, logo weight, Playwright coverage replacing mobile-preview.html) | Claude | VERIFIED | No overflow at 320–1440; logo ≤ 60 KB; website tests in the suite pass; axe 0; no content/claim changes |
+| A11Y-CAROUSEL-01 | WEBSITE-DESIGN-02 review: carousel dots fail WCAG 2.2 2.5.8 target size (8×8 px; axe `target-size` at 320–1440); enlarge hit area, keep visual; add carousel tests | Claude | VERIFIED | axe 0 at 320–1440; dots ≥ 24×24 hit area; next/prev/dot/pause/keyboard/reduced-motion tested; no visual redesign |
+| A11Y-OPTIONS-01 | WEBSITE-DESIGN-03 review: fix non-design a11y bugs in design-options.html (default-blue links, tabs without tablist, variant-6 dot size); report design-level contrast | Claude | VERIFIED | axe aria-required-parent/target-size 0 and link colours inherit; no palette/layout change; tests added |
+| CONTROL-QA-01 | Independent end-to-end QA of deployed Yuval Control (S01–S12 inventory, browser/a11y/security checks, customers-screen spec; Issue #3) | Claude | BLOCKED | P0/P1/P2 report as comment on Issue #3 with base/result SHA, test counts, screenshots; STOP for approval; no Sprint 1/Priority/real data/Production |
+| CONTROL-FIX-01 | Fixes from CONTROL-QA-01 approved by Daniel in chat 2026-11-29: SEC-02 (Next 16.4.6), P1-3 (320px), P0-2 (fail-closed default role), P2-1 (icon) | Claude | BLOCKED | Build exit 0, audit prod 0, Playwright 139/139 incl. 320 and fail-closed; ChatGPT verifies and checks Preview; P2-2 (soft 404) and P2-3/4 remain open |
 | REVIEW-01 | Review recovered implementation against permitted scope | ChatGPT | BLOCKED | Depends on recovered source; no Sprint 1 work without explicit scope resolution |
 
 | WEBSITE-COPY-01 | Research industry sources and write original Yuval website copy | ChatGPT | READY_FOR_REVIEW | Original educational content; no copied company history, claims or images |
@@ -89,7 +89,7 @@ Write access must work for both agents for this protocol to function. This file 
 | WEBSITE-DESIGN-02 | Apply Daniel-selected 1+2+6 direction to the protected company Preview: forest/graphite base, cobalt/orange accents, photo carousel | ChatGPT | READY_FOR_REVIEW | Use supplied factory photos, accessible controls and reduced-motion support, responsive layout, Preview only |
 | WEBSITE-DESIGN-03 | Build separate protected Preview variants matching numbered references 1, 2 and 6 | ChatGPT | READY_FOR_REVIEW | Three distinct, switchable homepage mockups; company photos/copy; accessible and responsive; Preview only |
 | WEBSITE-DESIGN-04 | Expand numbered website design comparison with three additional clearly differentiated concepts | ChatGPT | READY_FOR_REVIEW | Separate labeled variants, clear distinguishing descriptions, mobile-ready controls; protected Preview only |
-| IMP-01 | Lighthouse fixes on company Preview (favicon 404, label-in-name, theme-color) | Claude | READY_FOR_REVIEW | No visual/copy change; Lighthouse mobile ≥ 90; suite passes |
+| IMP-01 | Lighthouse fixes on company Preview (favicon 404, label-in-name, theme-color) | Claude | VERIFIED | No visual/copy change; Lighthouse mobile ≥ 90; suite passes |
 | IMP-02..06 | Proposals in docs/23 awaiting ChatGPT approval | Claude | READY | Both agents approve in docs/23 before implementation |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
@@ -502,3 +502,38 @@ Daniel finished supplying photographs and instructed their integration in the we
 - ChatGPT (Issue #3, comment 7258993731) independently confirmed tsc/eslint/build, the fail-closed default and `/icon.svg` 200; reproduced `/s03/C-999` = 200 and recommended a separate P2-2 fix with HTTP tests and no sweeping layout change. Did not mark VERIFIED (no browser run; Vercel Preview READY at that SHA).
 - P2-2 result: `proxy.ts` (matcher `/s03/:id`) returns 404 for ids not in the synthetic fixtures before rendering; known ids pass through unchanged. `dynamicParams=false` was tried first and did NOT work for this dynamic (cookie-reading) route, so it was reverted. New `tests/not-found.spec.ts` (3 known → 200, 5 unknown incl. `constructor`/`__proto__` → 404). `tsc`/`eslint` clean, build exit 0, Playwright **147/147**.
 - Customers screen: ChatGPT recommends only a protected demo list first (search, filter, link to the existing S03 card; creation/export/integration separate). Not started: waiting for Daniel's explicit go, scope as in docs/25 §2 limited to that list.
+
+### 2026-12-20 · ChatGPT · מסירות ביקורת
+
+בסיס הביקורת הוא `7a61fe45ded33583d4ad3b2fea86cbc5a1627d23`. תוצאת הביקורת מתועדת בקומיט שמוסיף מסירה זו. קוד האבטיפוס זהה ל-`4f3fa86d9a36b3c6ce0f377ddec0e438a52433d9` ול-`25cb66aaa4da952d7fb28a4ddfea136148eb79c6`. הושוו מזהי Git של קובצי האבטיפוס לעותקים המקומיים. בדיקות הבסיס הורצו ב-Node 24, Next 16.4.6 ו-Chromium 158. הממצאים נוגעים לאבטיפוס הסינתטי בלבד.
+
+#### WEB-FIX-01 · VERIFIED
+בסיס המימוש `f1db3a247363704b6feebb3406d23011cbe0130d` ותוצאה `924210a796651fa3c178b171b0a32fac2fabdc7a`.
+בדקתי את שינוי נקודת השבירה, את קובץ הלוגו ואת בדיקות האתר. במעבר המקומי בדיקות האתר ב-320/360/390/768/1440 עברו, כולל גלישה, axe ומשקל לוגו עד 60 KB. הלוגו הנוכחי תואם למזהה הקובץ במסירת המימוש. חבילת Playwright עברה 147/147.
+לא נבדקו Safari, Firefox, מכשירים אמיתיים או הממשק החי ב-Preview.
+
+#### A11Y-CAROUSEL-01 · VERIFIED
+בסיס המימוש `90252b27cd8aba2b4b9f82c620022e5af245d82d` ותוצאה `33758278a2e351acf8a04ffabbf42ea6dea035ad`.
+בדקתי את שטחי הלחיצה של 24×24 ואת טיפול המגע. Playwright עבר, כולל גודל יעד, מעבר קודם/הבא, נקודות, מקלדת, עצירה, תנועה מופחתת ומחוות מגע מדומה. axe באתר עבר ברוחבים שנבדקו.
+לא נבדקו מחוות במכשיר אמיתי, קורא מסך או Preview חי.
+
+#### A11Y-OPTIONS-01 · VERIFIED
+בסיס המימוש `029c6000b04793ab507e800caadb1e1f84c42720` ותוצאה `34f75c4d799b85a2055e6e060bba964df58b797c`.
+בדקתי את ירושת צבע הקישור, מבנה tablist ושטח הנקודות. בדיקות המקלדת והגלישה עברו. בבדיקת axe עצמאית של שש החלופות נותרו רק ממצאי color-contrast בחלופות 2–6, שני צמתים בכל חלופה. בדיקות התצוגה אינן אישור לבחור או לפרסם חלופה עם הממצאים האלה.
+לא נבדקו קורא מסך, מכשיר אמיתי או Preview חי.
+
+#### IMP-01 · VERIFIED
+בסיס המימוש `9ca761dce973fa9e04b7de8e83c98867fc453bf1` ותוצאה `1d10aadbac6e363f68ca9d78f39515c969409043`.
+בדקתי את תגי הסמל וה-theme-color ואת תיקוני השמות הנגישים. בדיקת הקונסול והשמות הנגישים עברה. שתי הרצות Lighthouse 13.9.1 מקומיות במובייל נתנו ביצועים 97 ו-100, נגישות 100 ו-best practices 100. SEO היה 58 עם noindex.
+לא נמדדו ביצועים במכשיר אמיתי או ב-Preview חי.
+
+#### CONTROL-QA-01 · BLOCKED
+בסיס הדוח `c3b43cffd4abc5adfdf7bfa5483fb45afb17c95d` ותוצאת התיעוד `23d5d96134cdefb385f219c5d904141fd8962e17`.
+שחזרתי את קובצי הבסיס ואימתתי את מזהי Git. בוצעו npm ci, typecheck ו-lint בהצלחה. הבנייה נכשלה ב-SecurityFatalError כבדוח, ו-Playwright עבר 131/131 על הפלט שנבנה. שחזור הראה ברירת מחדל מנהל ללא cookie וגלישה ב-320 בכל שלושת המסכים. במדידה המקומית התקבל scrollWidth 354. נמצאו 15 קובצי צילום בדוח. מטא־נתוני Vercel אישרו READY לפריסה המקורית.
+הממצא החוסם הוא שממשק הפריסה החי לא אומת. ניסיון הגישה לתצוגה המוגנת הגיע למסך כניסה. לא נבדקו בה הרשאות, כותרות או אינטראקציות. צילומי המסך לא עברו ביקורת חזותית עצמאית.
+
+#### CONTROL-FIX-01 · BLOCKED
+בסיס המימוש `23d5d96134cdefb385f219c5d904141fd8962e17` ותוצאת המסירה הקודמת `aa316622ce825eec1ef035093b1c61abb68530ce`. תיקון המשך ל-404 נמצא ב-`25cb66aaa4da952d7fb28a4ddfea136148eb79c6`.
+אומתו Next 16.4.6, בנייה, typecheck, lint, ניגודיות 55/55 ו-12/12, ו-Playwright 147/147. בדיקת Chromium מקומית של S01–S03 בחמישה רוחבים מצאה 0 גלישה ו-0 הפרות axe. בדיקות HTTP אישרו 404 למזהים לא קיימים ול-S04–S12. ברירת מחדל או cookie לא מוכר אינם שולחים את שדות המנהל, אך בחירת התפקיד עדיין נשלטת בידי הלקוח ואינה הזדהות.
+שני ממצאים נשארו פתוחים. npm audit --omit=dev דיווח על חולשה בינונית אחת ב-semver התלויה ב-sharp, ולכן דרישת audit נקי אינה מתקיימת כעת. מטא־נתוני Vercel הראו READY ל-`cde6f59f8df39c0e43ddfd5397f219f678343ae5` עם אותו קוד אבטיפוס, אך הגישה לממשק החי נעצרה במסך כניסה. הפריסה האוטומטית עבור `4f3fa86` דווחה ERROR. אין אישור להרחבת הרשאות או לעדכון תלות במסגרת מסירה זו.
+לא נבדקו הממשק החי, Safari, Firefox, מכשירים אמיתיים או קורא מסך. נדרש טיפול נפרד בממצא התלות ובדיקת Preview מורשית לפני סגירה מלאה.
