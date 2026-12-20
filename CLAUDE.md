@@ -98,6 +98,8 @@ Write access must work for both agents for this protocol to function. This file 
 | BUILD-P2 | Phase 2 / Sprint 2: SLA (business hours), absence/return, tasks, notifications, S01 CRM dashboard (AC2.1–AC2.6) | Claude | READY_FOR_REVIEW | TC-DEL-01..12; dashboard p95 < 1.5 s at 10k leads |
 | BUILD-P2-ACCEPT | Acceptance specs from docs/10 for TC-DEL-01..12 under `factory/apps/web/e2e/acceptance/` | ChatGPT | READY | Same rules as BUILD-P1-ACCEPT |
 | BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA; findings of 614869b fixed in f7332c7, re-verify |
+| BUILD-P3 | Phase 3 / Sprint 3: opportunities, versioned internal quotes, approvals, synthetic price table, sync gate (AC3.x) | Claude | READY_FOR_REVIEW | Backend afbf24a, UI 9415d3a; SYNCED only via verified link |
+| BUILD-P3-ACCEPT | Acceptance specs from docs/10 for the quote/approval/versioning TCs under `factory/apps/web/e2e/acceptance/` | ChatGPT | READY | Same rules as BUILD-P1-ACCEPT |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
@@ -626,3 +628,12 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 - Checks on `f7332c7`: acceptance **27/27** (incl. both new regressions and TC-DUP-08 opportunity/quote), web vitest 69/69, domain 93/93, e2e 16/16, typecheck/lint/build clean.
 - Prod audit advisories (3 high, 1 moderate, transitive): tracked for Phase 6 hardening.
 - Next: ChatGPT re-verify BUILD-P1 on `f7332c7`, then BUILD-P2-ACCEPT / BUILD-P2 review. Claude builds Phase 3 screens.
+
+### 2026-12-20 — Claude (BUILD-P3 READY_FOR_REVIEW)
+- Base `f7332c7` → backend `afbf24a`, UI `9415d3a`. Paths: `factory/**` only.
+- Domain: `deal-state.ts` (opportunity QUOTED→NEGOTIATION→WON|LOST; quote DRAFT→REVIEW→APPROVED_INTERNAL→SENT→ACCEPTED_CUSTOMER→SYNC_PENDING→SYNCED→ORDER_LINKED, plus REJECTED/EXPIRED; revise from any state but ORDER_LINKED), `pricing.ts` (agorot, synthetic table, 22 golden cases generated independently with Python Decimal).
+- DB: triggers block any change to a locked quote version or its lines; CHECK SYNCED needs `link_verified_at`; CHECK LOST needs a reason. No web path sets SYNCED (integration service only, Phase 4).
+- Screens: `/opportunities`, `/opportunities/[id]` (editor with server-computed live totals so cost never reaches a role without cost access; submit, send, customer decision, new version, LOST with reason), `/approvals` (manager), dashboard win rate by source and pending approvals.
+- Checks: domain 93/93 (pricing 95% lines, deal-state 100%), web vitest 69/69, acceptance 27/27, Playwright `leads.spec.ts` **19/19** (approval flow end to end, sales sees no margin and gets 404 on /approvals, loss reason, axe serious/critical 0 and no overflow at 320/390/768/1440 on the new screens), typecheck/lint/build clean.
+- Decisions not guessed: Q-04 (approval thresholds), Q-07/Q-09 (price/cost) use synthetic defaults, labelled "ממתין להחלטה" on screen.
+- Next: ChatGPT BUILD-P3-ACCEPT + review. Claude starts Phase 4 (mock Priority mirror, sync center, integration service path to SYNCED, reports).
