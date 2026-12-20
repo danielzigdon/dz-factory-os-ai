@@ -10,19 +10,29 @@ import { logoutAction } from "./actions";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const actor = await requireActor();
   const unread = await unreadCount(actor);
+  const can = (r: Parameters<typeof grantFor>[1], a: Parameters<typeof grantFor>[2]) => !!grantFor(actor.role, r, a);
   const nav = [
-    { href: "/dashboard", label: "לוח בקרה" }, { href: "/leads", label: "פניות" }, { href: "/tasks", label: "משימות" },
-    ...(grantFor(actor.role, "quotes", "read") ? [{ href: "/opportunities", label: "הזדמנויות" }] : []),
-    ...(grantFor(actor.role, "approvals", "decide") ? [{ href: "/approvals", label: "אישורים" }] : []),
-    ...(grantFor(actor.role, "delegations", "create") ? [{ href: "/absence", label: "היעדרות" }] : []),
-  ];
+    { href: "/dashboard", label: "לוח בקרה", show: true },
+    { href: "/leads", label: "פניות", show: can("leads", "read") },
+    { href: "/tasks", label: "משימות", show: can("tasks", "read") },
+    { href: "/customers", label: "לקוחות", show: can("customers", "read") },
+    { href: "/opportunities", label: "הזדמנויות", show: can("quotes", "read") },
+    { href: "/approvals", label: "אישורים", show: can("approvals", "decide") },
+    { href: "/orders", label: "הזמנות", show: can("orders", "read") },
+    { href: "/work-orders", label: "פקודות עבודה", show: can("work_orders", "read") },
+    { href: "/supplier-prices", label: "מחירוני ספקים", show: can("supplier_prices", "read") },
+    { href: "/reports", label: "דוחות", show: can("reports", "read") },
+    { href: "/integration", label: "אינטגרציה", show: can("integration", "read") },
+    { href: "/users", label: "משתמשים", show: can("users", "read") },
+    { href: "/absence", label: "היעדרות", show: can("delegations", "create") },
+  ].filter((n) => n.show);
   return (
     <div className="min-h-dvh">
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:p-2">דילוג לתוכן</a>
       <header className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-3">
         <Link href="/dashboard" className="text-lg font-bold">Yuval Control</Link>
         <DemoBadge />
-        <nav aria-label="ניווט ראשי" className="flex flex-wrap gap-x-3 text-sm">
+        <nav aria-label="ניווט ראשי" className="order-last flex w-full flex-wrap gap-x-4 text-sm">
           {nav.map((n) => <Link key={n.href} href={n.href} className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{n.label}</Link>)}
         </nav>
         <div className="ms-auto flex items-center gap-3 text-sm">

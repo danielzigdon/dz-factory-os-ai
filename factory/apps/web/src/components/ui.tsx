@@ -13,7 +13,7 @@ export function Pill({ children, tone = "neutral" }: { children: ReactNode; tone
 export const btn = "inline-flex min-h-11 items-center justify-center gap-2 rounded-input px-4 text-sm font-semibold";
 export const btnPrimary = `${btn} bg-primary text-bg hover:bg-primary-hover`;
 export const btnGhost = `${btn} border border-border-strong text-text-primary hover:bg-surface-raised`;
-export const input = "min-h-11 w-full rounded-input border border-border-strong bg-surface-raised px-3 text-text-primary";
+export const input = "min-h-11 w-full min-w-0 rounded-input border border-border-strong bg-surface-raised px-3 text-text-primary";
 export function ErrorText({ code }: { code?: string }) {
   if (!code) return null;
   return <p role="alert" className="mt-2 text-sm text-danger">{code}</p>;

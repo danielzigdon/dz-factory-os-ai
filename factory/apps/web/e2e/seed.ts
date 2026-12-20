@@ -3,6 +3,8 @@ import { hashPassword } from "better-auth/crypto";
 import { createDb } from "@yc/db";
 import { LEAD, MANAGER, OPP, PASSWORD, SALES } from "./fixtures";
 import { assertDisposableDb } from "./db-guard";
+import { createMockAdapter } from "@yc/integration/mock";
+import { runSync } from "@yc/integration/sync";
 
 assertDisposableDb(process.env.DATABASE_URL ?? "");
 
@@ -33,6 +35,15 @@ async function main() {
     const l = await db.lead.create({ data: { source: "email", sourceEventId: `e2e-${company}`, contactName: "יעל (דמו)", companyName: company, phoneNormalized: phone, status: "QUALIFIED", originalOwnerId: owner, customerSearchAt: new Date(t - 10_000), createdAt: new Date(t - 10_000) } });
     await db.opportunity.create({ data: { leadId: l.id, source: "email", ownerId: owner } });
   }
+  // Phase 4: the Priority read mirror from the synthetic mock (includes two bad records for S12), and supplier prices.
+  await runSync(db, createMockAdapter({ asOf: new Date() }), { trigger: "schedule" });
+  const sup = await Promise.all(["אבקות הדרום (דמו)", "צבעי השפלה (דמו)"].map((name) => db.supplier.create({ data: { name } })));
+  const from = new Date(t - 30 * 86_400_000);
+  await db.supplierPrice.createMany({ data: [
+    { supplierId: sup[0]!.id, powderSku: "PE-7016-MAT", description: "פוליאסטר אפור אנתרציט מט (דמו)", priceKg: 3450, moqKg: 25, leadTimeDays: 7, validFrom: from, createdById: ids.manager! },
+    { supplierId: sup[1]!.id, powderSku: "PE-7016-MAT", description: null, priceKg: 3290, moqKg: 50, leadTimeDays: 12, validFrom: from, createdById: ids.manager! },
+    { supplierId: sup[1]!.id, powderSku: "PE-9005-GL", description: "פוליאסטר שחור מבריק (דמו)", priceKg: 3100, moqKg: 25, leadTimeDays: 10, validFrom: from, validTo: new Date(t - 86_400_000), createdById: ids.manager! },
+  ] });
   await db.$disconnect();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

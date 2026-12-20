@@ -7,6 +7,7 @@ import { HttpError } from "@/server/errors";
 import { APPROVAL_REASON_LABEL, COMPLEXITY_LABEL, fmtDate, fmtMoney } from "@/lib/labels";
 import { Card, Pill } from "@/components/ui";
 import { QuoteEditor, QuoteSteps, StageForm, Totals } from "../forms";
+import { LinkDocumentForm } from "../../ops/forms";
 
 type Snapshot = Partial<QuoteCalc> & { lines?: (LineInput & { sqm: number; net: number })[] };
 const STEPS: Partial<Record<QuoteStatus, ("submit" | "sent" | "accepted" | "rejected")[]>> = {
@@ -60,7 +61,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
               <QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} />
             ) : (
               <>
-                <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`שורות ההצעה, גרסה ${cur?.version}`}>
+                <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`שורות ההצעה, גרסה ${cur?.version}`}>
                   <table className="w-full min-w-[36rem] text-sm">
                     <caption className="sr-only">שורות ההצעה, גרסה {cur?.version}</caption>
                     <thead><tr className="text-start text-text-secondary"><th scope="col" className="p-2 text-start">פריט</th><th scope="col" className="p-2 text-start">כמות</th><th scope="col" className="p-2 text-start">מ״ר</th><th scope="col" className="p-2 text-start">מורכבות</th><th scope="col" className="p-2 text-start">RAL</th><th scope="col" className="p-2 text-start">הנחה</th><th scope="col" className="p-2 text-start">נטו</th></tr></thead>
@@ -80,7 +81,13 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
             {status === "REVIEW" && pending && (
               <p className="text-sm text-warning">ממתינה לאישור מנהל: {pending.reason.split(",").map((x) => APPROVAL_REASON_LABEL[x] ?? x).join(", ")}</p>
             )}
-            {status === "SYNC_PENDING" && <p className="text-sm text-text-secondary">ההצעה ממתינה לסנכרון. סימון &quot;סונכרנה&quot; יתבצע רק אחרי אימות קישור ממערכת האינטגרציה.</p>}
+            {status === "SYNC_PENDING" && (
+              <div className="space-y-2">
+                <p className="text-sm text-text-secondary">ההצעה ממתינה לסנכרון. היא תסומן &quot;סונכרנה&quot; רק אחרי שהסנכרון יקרא את המסמך מ-Priority ויוודא שהלקוח והסכום תואמים.</p>
+                {canUpdate && <LinkDocumentForm quoteId={q.id} opportunityId={opp.id} current={q.externalDocumentId} />}
+              </div>
+            )}
+            {q.linkVerifiedAt && <p className="text-sm text-success">קישור אומת מול Priority: <span dir="ltr">{q.priorityQuoteId}</span>, {fmtDate(q.linkVerifiedAt)}</p>}
             <QuoteSteps opportunityId={opp.id} quoteId={q.id} steps={steps} />
             {canUpdate && status !== "DRAFT" && canRevise(status) && (
               <details className="rounded-input border border-border p-3">

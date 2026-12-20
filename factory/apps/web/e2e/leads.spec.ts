@@ -221,6 +221,122 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await expect(page.getByText("הפסד", { exact: true })).toBeVisible();
   });
 
+  test("S03 customers: search and open a mirrored customer with its order history", async () => {
+    await page.goto("/customers?q=C1001");
+    await page.getByRole("link", { name: /Priority C1001/ }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByText("Priority C1001")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "היסטוריית הזמנות" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "SO261000" })).toBeVisible();
+  });
+
+  test("S08/UAT 6: order card shows ordered, good, shipped, invoiced and remaining that add up", async () => {
+    await page.goto("/orders?f=all");
+    await page.getByRole("link", { name: "SO261000", exact: true }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "הזמנה SO261000" })).toBeVisible();
+    const val = async (k: string) => Number(await page.locator("dl > div").filter({ has: page.locator("dt", { hasText: new RegExp(`^${k}$`) }) }).locator("dd").innerText());
+    const [ordered, good, shipped, invoiced, remaining] = [await val("הוזמן"), await val("תקין"), await val("נשלח"), await val("חויב"), await val("נותר לספק")];
+    expect(remaining).toBe(ordered - shipped);
+    expect(remaining).toBeGreaterThanOrEqual(0);
+    expect(invoiced).toBeLessThanOrEqual(shipped);
+    expect(shipped).toBeLessThanOrEqual(good);
+    await expect(page.getByText(/לא ניתן לערוך כאן/)).toBeVisible();
+  });
+
+  test("S07 work orders: read-only list filters by status", async () => {
+    await page.goto("/work-orders");
+    await page.getByRole("navigation", { name: "סינון לפי סטטוס" }).getByRole("link", { name: "בביצוע" }).click();
+    await expect(page).toHaveURL(/s=/);
+    const statuses = await page.locator("tbody tr td:nth-child(7)").allInnerTexts();
+    expect(statuses.length).toBeGreaterThan(0);
+    expect(new Set(statuses)).toEqual(new Set(["בביצוע"]));
+    await expect(page.getByText(/Q-15/)).toBeVisible();
+  });
+
+  test("S09: a manager adds a supplier price and the cheapest valid offer is marked", async () => {
+    await page.goto("/supplier-prices");
+    await page.getByLabel("ספק", { exact: true }).fill("אבקות הצפון (דמו)");
+    await page.getByLabel("מק״ט אבקה").fill("pe-7016-mat");
+    await page.getByLabel("מחיר לק״ג ₪").fill("31.50");
+    await page.getByLabel("מינימום הזמנה ק״ג").fill("100");
+    await page.getByLabel("זמן אספקה (ימים)").fill("14");
+    await page.getByLabel("בתוקף מ-").fill("2026-12-01");
+    await page.getByRole("button", { name: "הוספת מחיר" }).click();
+    await expect(page.getByRole("status")).toHaveText("נשמר.");
+    const row = page.getByRole("row").filter({ hasText: "אבקות הצפון (דמו)" });
+    await expect(row.getByText("הזול בתוקף")).toBeVisible();
+    await expect(page.getByRole("row").filter({ hasText: "PE-9005" }).or(page.getByRole("row").filter({ hasText: "צבעי השפלה (דמו)" }).filter({ hasText: "לא בתוקף" })).first()).toBeVisible();
+  });
+
+  test("S12: failures are listed, a retry is recorded once, and a manual sync can be requested", async () => {
+    await page.goto("/integration");
+    await expect(page.getByText(/מתאם Priority מדומה, קריאה בלבד/)).toBeVisible();
+    const err = page.getByRole("listitem").filter({ hasText: "SO26BAD1" });
+    await expect(err).toContainText("סופק 9 מתוך 5");
+    await err.getByRole("button", { name: /ניסיון חוזר/ }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "SO26BAD1" }).getByText("ממתין לסבב")).toBeVisible();
+    await page.getByRole("button", { name: "הפעלת סנכרון עכשיו" }).click();
+    await expect(page.getByText("הסנכרון נרשם ויורץ בסבב הקרוב.")).toBeVisible();
+    await expect(page.getByRole("heading", { name: "מיפוי שדות" })).toBeVisible();
+  });
+
+  test("S10 reports and S01 Priority widgets render for the manager", async () => {
+    await page.goto("/reports");
+    await expect(page.getByRole("heading", { name: "משפך מכירות" })).toBeVisible();
+    await expect(page.getByText("רווחיות צפויה בעסקאות שנסגרו")).toBeVisible();
+    await page.goto("/dashboard");
+    await expect(page.getByRole("link", { name: /הזמנות בסיכון/ })).toBeVisible();
+    await expect(page.getByText(/הצלחת סנכרון Priority/)).toBeVisible();
+  });
+
+  test("S11/A-02: invite a user, accept once, sign in, then deactivate", async ({ browser }) => {
+    await page.goto("/users");
+    await page.getByLabel("אימייל").fill("new.sales@e2e.test");
+    await page.getByLabel("תפקיד").selectOption({ label: "מכירות" });
+    await page.getByRole("button", { name: "יצירת הזמנה" }).click();
+    const link = (await page.locator("code[dir=ltr]").innerText()).trim();
+    expect(link).toMatch(/\/invite\/[\w-]{20,}$/);
+    const ictx = await browser.newContext();
+    const ip = await ictx.newPage();
+    await ip.goto(new URL(link).pathname);
+    await ip.getByLabel("שם מלא").fill("עובד חדש (דמו)");
+    await ip.getByLabel("סיסמה (לפחות 12 תווים)").fill("Another-Synthetic-9");
+    await ip.getByLabel("אימות סיסמה").fill("Another-Synthetic-9");
+    await ip.getByRole("button", { name: "יצירת חשבון" }).click();
+    await expect(ip.getByText("החשבון נוצר.")).toBeVisible();
+    await ip.goto(new URL(link).pathname);
+    await ip.getByLabel("שם מלא").fill("שוב (דמו)");
+    await ip.getByLabel("סיסמה (לפחות 12 תווים)").fill("Another-Synthetic-9");
+    await ip.getByLabel("אימות סיסמה").fill("Another-Synthetic-9");
+    await ip.getByRole("button", { name: "יצירת חשבון" }).click();
+    await expect(ip.getByText("ההזמנה אינה בתוקף")).toBeVisible(); // TC-AUTH-03: one use only
+    await ip.goto("/login");
+    await ip.getByLabel("אימייל").fill("new.sales@e2e.test");
+    await ip.getByLabel("סיסמה").fill("Another-Synthetic-9");
+    await ip.getByRole("button", { name: "כניסה" }).click();
+    await expect(ip.getByRole("heading", { name: "תיבת פניות" })).toBeVisible();
+    await page.reload();
+    const row = page.getByRole("listitem").filter({ hasText: "new.sales@e2e.test" });
+    await row.getByRole("button", { name: /השבתת/ }).click();
+    await row.getByRole("button", { name: "אישור השבתה" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "new.sales@e2e.test" }).getByText("מושבת")).toBeVisible();
+    await ip.goto("/leads");
+    await expect(ip).toHaveURL(/\/login/); // TC-AUTH-08: the next request is refused
+    await ictx.close();
+  });
+
+  test("A-07: sales has no cost, integration, users or reports screens", async ({ browser }) => {
+    const sctx = await browser.newContext();
+    const sp = await sctx.newPage();
+    await passwordStep(sp, SALES);
+    await expect(sp.getByRole("heading", { name: "תיבת פניות" })).toBeVisible();
+    const nav = sp.getByRole("navigation", { name: "ניווט ראשי" });
+    await expect(nav.getByRole("link", { name: "הזמנות" })).toBeVisible();
+    for (const name of ["מחירוני ספקים", "אינטגרציה", "משתמשים", "דוחות"]) await expect(nav.getByRole("link", { name })).toHaveCount(0);
+    for (const path of ["/supplier-prices", "/integration", "/users", "/reports"]) expect((await sp.goto(path))?.status(), path).toBe(404);
+    await sctx.close();
+  });
+
   for (const width of [320, 390, 768, 1440]) {
     test(`axe: no serious violations at ${width}px`, async ({ browser }) => {
       const anonCtx = await browser.newContext({ viewport: { width, height: 900 } });
@@ -238,10 +354,10 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/lead-${width}.png`, fullPage: true });
       const detail = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
       const more = [];
-      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence", "/opportunities", "/approvals"]) {
+      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence", "/opportunities", "/approvals", "/customers", "/orders?f=all", "/work-orders", "/supplier-prices", "/reports", "/integration", "/users"]) {
         await page.goto(path);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-        if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/${path.slice(1)}-${width}.png`, fullPage: true });
+        if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/${path.slice(1).replace(/[?=]/g, "_")}-${width}.png`, fullPage: true });
         more.push(...(await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations);
         expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), `overflow on ${path}`).toBe(false);
         await page.goto("/leads?f=all");

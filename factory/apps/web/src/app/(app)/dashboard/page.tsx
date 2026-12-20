@@ -2,6 +2,9 @@ import Link from "next/link";
 import { requireActor } from "@/lib/session";
 import { getDashboard } from "@/server/dashboard";
 import { pendingApprovals, winRateBySource } from "@/server/quotes";
+import { listOrders } from "@/server/mirror";
+import { integrationOverview } from "@/server/integration";
+import { getReports } from "@/server/reports";
 import { grantFor } from "@yc/domain";
 import { SOURCE_LABEL } from "@/lib/labels";
 import { Card } from "@/components/ui";
@@ -23,6 +26,12 @@ export default async function DashboardPage() {
   const max = Math.max(1, ...d.bySource.map((x) => x.count));
   const [win, approvals] = await Promise.all([winRateBySource(actor), pendingApprovals(actor)]);
   const canApprove = !!grantFor(actor.role, "approvals", "decide");
+  // A-08 Sprint 4 widgets: orders at risk, sync success, expected profitability (each only with its permission).
+  const [risk, sync, rep] = await Promise.all([
+    grantFor(actor.role, "orders", "read") ? listOrders(actor, "risk") : null,
+    grantFor(actor.role, "integration", "read") ? integrationOverview(actor) : null,
+    grantFor(actor.role, "reports", "read") && grantFor(actor.role, "margin", "read") ? getReports(actor) : null,
+  ]);
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">לוח בקרה</h1>
@@ -35,6 +44,8 @@ export default async function DashboardPage() {
         <Stat label="המשימות שלי" value={d.myTasks} href="/tasks" />
         <Stat label="משימות באיחור" value={d.overdueTasks} href="/tasks" tone="danger" />
         {canApprove && <Stat label="הצעות ממתינות לאישור" value={approvals.length} href="/approvals" tone="warn" />}
+        {risk && <Stat label="הזמנות בסיכון" value={risk.length} href="/orders?f=risk" tone="danger" />}
+        {sync && <Stat label="תקלות סנכרון פתוחות" value={sync.errors.length} href="/integration" tone="warn" />}
       </div>
       <Card className="space-y-2">
         <h2 className="font-semibold">פניות לפי מקור, 30 ימים</h2>
@@ -64,6 +75,12 @@ export default async function DashboardPage() {
           </ul>
         )}
       </Card>
+      {(sync || rep) && (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          {sync && <Card><Link href="/integration" className="block"><span className="block text-sm text-text-secondary">הצלחת סנכרון Priority, 24 שעות</span><span className="block text-3xl font-bold">{sync.successRate == null ? "—" : `${sync.successRate}%`}</span></Link></Card>}
+          {rep && <Card><Link href="/reports" className="block"><span className="block text-sm text-text-secondary">רווחיות צפויה, עסקאות שנסגרו (90 יום)</span><span className="block text-3xl font-bold">{rep.expectedMarginPct == null ? "—" : `${rep.expectedMarginPct}%`}</span></Link></Card>}
+        </div>
+      )}
       <p className="text-xs text-text-secondary">שעות פעילות וספי SLA (30/60 דקות) הם ברירת מחדל, ממתין להחלטה (Q-02, Q-03).</p>
     </div>
   );

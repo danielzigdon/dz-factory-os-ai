@@ -11,7 +11,9 @@ export const ERROR_LABEL: Record<string, string> = {
   INVALID_OWNER: "לא ניתן לשייך למשתמש זה.", INVALID_DEPUTY: "יש לבחור ממלא/ת מקום פעיל/ה.", ABSENCE_ACTIVE: "כבר מוגדרת היעדרות פעילה.",
   NO_ACTIVE_ABSENCE: "אין היעדרות פעילה.", END_IN_PAST: "מועד הסיום חייב להיות בעתיד.", ALREADY_DONE: "המשימה כבר הושלמה.", NOT_FOUND: "הרשומה לא נמצאה.", BOTH_HAVE_OPPORTUNITIES: "לשתי הפניות יש הזדמנות. יש לסגור אחת מהן לפני מיזוג.",
   OPPORTUNITY_CLOSED: "ההזדמנות סגורה.", READ_ONLY_PRIORITY_QUOTE: "הצעה מ-Priority לקריאה בלבד.", NOT_PENDING: "האישור כבר טופל.", STALE_VERSION: "קיימת גרסה חדשה יותר להצעה.",
-  LOST_REASON_REQUIRED: "יש לבחור סיבת הפסד.", INVALID_QTY: "כמות לא תקינה.", INVALID_SQM: "שטח לא תקין.", INVALID_DISCOUNT: "הנחה לא תקינה.", NO_LINES: "יש להוסיף לפחות שורה אחת.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.", INVALID_LINES: "יש לבדוק את שורות ההצעה: פריט, כמות ושטח חייבים להיות תקינים.",
+  LOST_REASON_REQUIRED: "יש לבחור סיבת הפסד.", INVALID_QTY: "כמות לא תקינה.", INVALID_SQM: "שטח לא תקין.", INVALID_DISCOUNT: "הנחה לא תקינה.", NO_LINES: "יש להוסיף לפחות שורה אחת.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.", RETRY_LIMIT: "הגעתם למספר הניסיונות החוזרים המרבי. יש לתקן את הנתון ב-Priority.", RETRY_PENDING: "ניסיון חוזר כבר ממתין לסבב הבא.",
+  INVALID_INPUT: "יש לבדוק את השדות.", INVALID_DATES: "תאריך הסיום מוקדם מתאריך ההתחלה.", INVALID_EMAIL: "כתובת אימייל לא תקינה.", INVALID_ROLE: "תפקיד לא תקין.", USER_EXISTS: "כבר קיים משתמש עם כתובת זו.",
+  CANNOT_DEACTIVATE_SELF: "לא ניתן להשבית את המשתמש שלך.", INVALID_DOCUMENT_ID: "מספר מסמך לא תקין.", DOCUMENT_ALREADY_LINKED: "המסמך כבר מקושר להצעה אחרת.", INVITATION_INVALID: "ההזמנה אינה בתוקף.", WEAK_PASSWORD: "הסיסמה חלשה מדי (לפחות 12 תווים, לא סיסמה נפוצה).", INVALID_LINES: "יש לבדוק את שורות ההצעה: פריט, כמות ושטח חייבים להיות תקינים.",
 };
 export const fmtDate = (d: Date | string | null | undefined) =>
   d ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(new Date(d)) : "—";
@@ -24,3 +26,10 @@ export const COMPLEXITY_LABEL: Record<string, string> = { simple: "פשוט", me
 /** Money is integer agorot everywhere. */
 export const fmtMoney = (agorot: number | null | undefined) =>
   agorot == null ? "—" : new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS", minimumFractionDigits: 2 }).format(agorot / 100);
+export const ENTITY_LABEL: Record<string, string> = {
+  items: "פריטים", customers: "לקוחות", orders: "הזמנות", work_orders: "פקודות עבודה", shipments: "תעודות משלוח", invoices: "חשבוניות", quote_links: "אימות קישור הצעות", quotes: "הצעות Priority",
+};
+export const RUN_STATUS_LABEL: Record<string, string> = { requested: "ממתין", running: "רץ", ok: "הצליח", partial: "הצליח חלקית", failed: "נכשל" };
+export const TRIGGER_LABEL: Record<string, string> = { schedule: "מתוזמן", manual: "ידני", retry: "ניסיון חוזר" };
+export const fmtDay = (d: Date | string | null | undefined) =>
+  d ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeZone: "Asia/Jerusalem" }).format(new Date(d)) : "—";
