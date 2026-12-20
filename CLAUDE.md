@@ -97,7 +97,7 @@ Write access must work for both agents for this protocol to function. This file 
 | BUILD-P1-ACCEPT | Write Playwright/Vitest acceptance specs from docs/10 for TC-DUP-01..11 and TC-AUTH-01..13 under `factory/apps/web/e2e/acceptance/` only | ChatGPT | READY | One file per TC group; tests may be red until Claude's tasks land; no edits outside that folder |
 | BUILD-P2 | Phase 2 / Sprint 2: SLA (business hours), absence/return, tasks, notifications, S01 CRM dashboard (AC2.1–AC2.6) | Claude | READY_FOR_REVIEW | TC-DEL-01..12; dashboard p95 < 1.5 s at 10k leads |
 | BUILD-P2-ACCEPT | Acceptance specs from docs/10 for TC-DEL-01..12 under `factory/apps/web/e2e/acceptance/` | ChatGPT | READY | Same rules as BUILD-P1-ACCEPT |
-| BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA |; findings of 614869b fixed in f7332c7, re-verify |
+| BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA; findings of 614869b fixed in f7332c7, re-verify |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
