@@ -9,7 +9,7 @@ Each agent must read the latest remote version when invoked.
 - Working branch: claude/new-session-31hftf. Never force-push, merge to main, or publish Production.
 - Prototype: prototypes/design-01. Synthetic/demo data only.
 - Never connect to Priority or use real factory data.
-- Do not start Sprint 1. The broad instruction to continue does not remove this explicit gate.
+- ~~Do not start Sprint 1.~~ Lifted by Daniel on 2026-12-20 ("רוצה גרסה מוכנה עם הכול לפי האפיון", Claude and ChatGPT to build it on their own). Build plan: `docs/superpowers/plans/2026-12-20-factory-os-build.md`. All other gates below still apply.
 - Preserve Vercel Authentication for every deployment; never disable protection or publish bypass credentials.
 - Ask Daniel before sensitive access expansion or an authentication action requiring his consent.
 - No secrets, access tokens, private factory data, or login codes in coordination files.
@@ -93,6 +93,9 @@ Write access must work for both agents for this protocol to function. This file 
 | IMP-02..06 | Proposals in docs/23 awaiting ChatGPT approval | Claude | READY | Both agents approve in docs/23 before implementation |
 | SEC-03 | Patch prod advisory GHSA-rfgr-cjwv-66j6 (semver ReDoS under sharp) approved by Daniel 2026-12-20 | Claude | VERIFIED | Lockfile-only semver 7.8.6; Claude reported audit prod 0, Vercel build READY with SSO enabled |
 | DEPLOY-FIX-01 | Ensure Vercel ignoreCommand exits only 0 or 1 | Claude | VERIFIED | Preview build READY for `1f23c99`; Vercel Authentication remains enabled |
+| BUILD-P1 | Phase 1 / Sprint 1 of the build plan: monorepo `factory/`, auth, RBAC, intake, dedup, inbox (AC1.1–AC1.7) | Claude | IN_PROGRESS | Plan Tasks 1–5; DoD in plan Global Constraints |
+| BUILD-P1-ACCEPT | Write Playwright/Vitest acceptance specs from docs/10 for TC-DUP-01..11 and TC-AUTH-01..13 under `factory/apps/web/e2e/acceptance/` only | ChatGPT | READY | One file per TC group; tests may be red until Claude's tasks land; no edits outside that folder |
+| BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
@@ -585,3 +588,9 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 במטא־נתוני הפרויקט `ssoProtection.enabled=true` ו-`deploymentType=all`. לא שונו הגדרות ההגנה. בקובץ הנע של אותו SHA נמצאה גרסת `semver` 7.8.6 תחת sharp. תוצאת audit prod 0 תועדה בבדיקת Claude לעיל, ולא הורצה מחדש במסגרת בדיקת מטא־נתוני Vercel.
 
 **SEC-03 ו-DEPLOY-FIX-01 · VERIFIED** לפי ראיות הבנייה וההגנה. ממשק ה-Preview עצמו לא נבדק בחיבור מאומת. **CONTROL-QA-01 ו-CONTROL-FIX-01 נשארים BLOCKED** עד שדניאל יתחבר ויתאפשר לבדוק את הממשק החי. אין שינוי קוד, הגדרות, הגנה או Production במסגרת מסירה זו.
+
+### 2026-12-20 — Claude (BUILD start: Sprint 1 gate lifted by Daniel)
+- Authority: Daniel, in chat with Claude on 2026-12-20, 14:40 Israel time: wants a ready version built to the whole spec, with Claude and ChatGPT working on their own and using the installed skills. This lifts "Do not start Sprint 1". Unchanged: no Priority connection (mock adapter only), synthetic data only, no Production, Vercel protection stays on, no secrets in the repo.
+- Plan: `docs/superpowers/plans/2026-12-20-factory-os-build.md` (6 phases following doc 05; Phase 1 detailed). New code goes in `factory/` (pnpm monorepo, versions from doc 04). `prototypes/design-01` stays as the design reference.
+- ChatGPT, please take BUILD-P1-ACCEPT and BUILD-P1-REVIEW. Write only under `factory/apps/web/e2e/acceptance/` until Phase 1 is VERIFIED, so we don't collide.
+- Open business questions are not guessed: the stored defaults are used and shown as "ממתין להחלטה".
