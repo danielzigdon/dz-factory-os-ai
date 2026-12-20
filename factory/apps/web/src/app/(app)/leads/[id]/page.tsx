@@ -6,7 +6,7 @@ import { assignableUsers, getLead } from "@/server/leads";
 import { HttpError } from "@/server/errors";
 import { fmtDate, MATCH_LABEL, RULE_LABEL, SOURCE_LABEL } from "@/lib/labels";
 import { Card, Pill } from "@/components/ui";
-import { AssignForm, CustomerSearch, DuplicateActions, InteractionForm, StatusButtons } from "../../forms";
+import { AssignForm, CompleteTaskButton, CustomerSearch, DuplicateActions, InteractionForm, StatusButtons, TaskForm } from "../../forms";
 
 export default async function LeadPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor();
@@ -72,6 +72,21 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </ul>
         </Card>
       )}
+      <Card className="space-y-3">
+        <h2 className="font-semibold">משימות</h2>
+        {canUpdate && status !== "MERGED" && <TaskForm leadId={lead.id} />}
+        {lead.tasks.length === 0 ? <p className="text-sm text-text-secondary">אין משימות.</p> : (
+          <ul className="space-y-2">
+            {lead.tasks.map((t) => (
+              <li key={t.id} className="flex flex-wrap items-center gap-2 rounded-input bg-surface-raised p-3 text-sm">
+                <span className="flex-1">{t.title}</span>
+                <span className="text-text-secondary">{t.dueAt ? fmtDate(t.dueAt) : "ללא יעד"}</span>
+                {t.completedAt ? <Pill tone="ok">הושלמה</Pill> : canUpdate && <CompleteTaskButton taskId={t.id} leadId={lead.id} label={t.title} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <Card className="space-y-3">
         <h2 className="font-semibold">תיעוד פעילות</h2>
         {canUpdate && status !== "MERGED" && <InteractionForm leadId={lead.id} />}

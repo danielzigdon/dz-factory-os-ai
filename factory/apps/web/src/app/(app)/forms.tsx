@@ -2,7 +2,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { ERROR_LABEL } from "@/lib/labels";
 import { btnGhost, btnPrimary, input } from "@/components/ui";
-import { assignAction, dismissAction, interactionAction, linkAction, mergeAction, searchCustomersAction, statusAction, type ActionResult } from "./actions";
+import { ackAction, completeTaskAction, createTaskAction, endAbsenceAction, startAbsenceAction, assignAction, dismissAction, interactionAction, linkAction, mergeAction, searchCustomersAction, statusAction, type ActionResult } from "./actions";
 
 const init: ActionResult = {};
 function Err({ r }: { r: ActionResult }) {
@@ -108,4 +108,57 @@ export function CustomerSearch({ leadId }: { leadId: string }) {
       <Err r={lr} />
     </div>
   );
+}
+
+export function TaskForm({ leadId }: { leadId: string }) {
+  const [r, act, pending] = useActionState(createTaskAction, init);
+  const ref = useRef<HTMLFormElement>(null);
+  useEffect(() => { if (r.ok) ref.current?.reset(); }, [r]);
+  return (
+    <form ref={ref} action={act} className="flex flex-wrap items-end gap-2">
+      <input type="hidden" name="leadId" value={leadId} />
+      <label className="min-w-48 flex-1 space-y-1 text-sm"><span>משימה חדשה</span><input name="title" required className={input} /></label>
+      <label className="space-y-1 text-sm"><span>יעד</span><input name="dueAt" type="datetime-local" dir="ltr" className={`${input} w-56`} /></label>
+      <button className={btnPrimary} disabled={pending}>הוספת משימה</button>
+      <Err r={r} />
+    </form>
+  );
+}
+
+export function CompleteTaskButton({ taskId, leadId, label }: { taskId: string; leadId?: string | null; label: string }) {
+  const [r, act, pending] = useActionState(completeTaskAction, init);
+  return (
+    <form action={act}>
+      <input type="hidden" name="taskId" value={taskId} /><input type="hidden" name="leadId" value={leadId ?? ""} />
+      <button className={btnGhost} disabled={pending} aria-label={`סימון כהושלמה: ${label}`}>הושלמה</button>
+      <Err r={r} />
+    </form>
+  );
+}
+
+export function AbsenceForm({ deputies }: { deputies: { id: string; name: string }[] }) {
+  const [r, act, pending] = useActionState(startAbsenceAction, init);
+  return (
+    <form action={act} className="space-y-3">
+      <label className="block space-y-1 text-sm"><span>ממלא/ת מקום</span>
+        <select name="deputyId" required defaultValue="" className={input}>
+          <option value="" disabled>בחירה…</option>
+          {deputies.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select></label>
+      <label className="block space-y-1 text-sm"><span>סיום אוטומטי (לא חובה)</span>
+        <input name="endAt" type="datetime-local" dir="ltr" className={input} /></label>
+      <button className={btnPrimary} disabled={pending}>הפעלת מצב היעדרות</button>
+      <Err r={r} />
+    </form>
+  );
+}
+
+export function EndAbsenceButton() {
+  const [r, act, pending] = useActionState(endAbsenceAction, init);
+  return <form action={act}><button className={btnPrimary} disabled={pending}>סיום היעדרות והחזרת פניות</button><Err r={r} /></form>;
+}
+
+export function AckButton({ id, label }: { id?: string; label: string }) {
+  const [r, act, pending] = useActionState(ackAction, init);
+  return <form action={act}><input type="hidden" name="id" value={id ?? ""} /><button className={btnGhost} disabled={pending}>{label}</button><Err r={r} /></form>;
 }

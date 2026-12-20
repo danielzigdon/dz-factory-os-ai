@@ -1,0 +1,51 @@
+import Link from "next/link";
+import { requireActor } from "@/lib/session";
+import { getDashboard } from "@/server/dashboard";
+import { SOURCE_LABEL } from "@/lib/labels";
+import { Card } from "@/components/ui";
+
+function Stat({ label, value, href, tone }: { label: string; value: number; href: string; tone?: "warn" | "danger" }) {
+  const c = tone === "danger" && value > 0 ? "text-danger" : tone === "warn" && value > 0 ? "text-warning" : "";
+  return (
+    <Link href={href} className="block rounded-card border border-border bg-surface p-4 hover:bg-surface-raised">
+      <span className="block text-sm text-text-secondary">{label}</span>
+      <span className={`block text-3xl font-bold ${c}`}>{value.toLocaleString("he-IL")}</span>
+    </Link>
+  );
+}
+
+/** S01, CRM widgets only (A-08). */
+export default async function DashboardPage() {
+  const actor = await requireActor();
+  const d = await getDashboard(actor);
+  const max = Math.max(1, ...d.bySource.map((x) => x.count));
+  return (
+    <div className="space-y-4">
+      <h1 className="text-2xl font-bold">לוח בקרה</h1>
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="פניות חדשות היום" value={d.newToday} href="/leads?f=all" />
+        <Stat label="פניות פתוחות" value={d.open} href="/leads?f=open" />
+        <Stat label="ללא אחראי" value={d.unassigned} href="/leads?f=unassigned" tone="warn" />
+        <Stat label="חרגו מ-SLA" value={d.slaOverdue} href="/leads?f=open" tone="danger" />
+        <Stat label="לבדיקת כפילות" value={d.review} href="/leads?f=review" tone="warn" />
+        <Stat label="המשימות שלי" value={d.myTasks} href="/tasks" />
+        <Stat label="משימות באיחור" value={d.overdueTasks} href="/tasks" tone="danger" />
+      </div>
+      <Card className="space-y-2">
+        <h2 className="font-semibold">פניות לפי מקור, 30 ימים</h2>
+        {d.bySource.length === 0 ? <p className="text-sm text-text-secondary">אין פניות בתקופה.</p> : (
+          <ul className="space-y-2">
+            {d.bySource.map((s) => (
+              <li key={s.source} className="grid grid-cols-[6rem_1fr_3rem] items-center gap-2 text-sm">
+                <span>{SOURCE_LABEL[s.source] ?? s.source}</span>
+                <span className="h-3 rounded-full bg-primary" style={{ width: `${(s.count / max) * 100}%` }} aria-hidden />
+                <span className="text-end">{s.count.toLocaleString("he-IL")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <p className="text-xs text-text-secondary">שעות פעילות וספי SLA (30/60 דקות) הם ברירת מחדל, ממתין להחלטה (Q-02, Q-03).</p>
+    </div>
+  );
+}

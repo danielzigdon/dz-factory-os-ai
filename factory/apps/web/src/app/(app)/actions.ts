@@ -6,6 +6,10 @@ import { requireActor } from "@/lib/session";
 import { auth } from "@/server/auth";
 import { HttpError } from "@/server/errors";
 import * as leads from "@/server/leads";
+import { completeTask, createTask } from "@/server/tasks";
+import { endMyAbsence, startAbsence } from "@/server/delegation";
+import { acknowledge } from "@/server/notifications";
+import { zonedTime } from "@yc/domain";
 
 export type ActionResult = { error?: string; ok?: boolean };
 
@@ -66,4 +70,30 @@ export async function searchCustomersAction(leadId: string, query: string) {
 export async function logoutAction() {
   await auth.api.signOut({ headers: await headers() });
   redirect("/login");
+}
+
+export async function createTaskAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  const id = s(fd, "leadId");
+  const due = s(fd, "dueAt");
+  return run(() => createTask(a, id, s(fd, "title"), due ? zonedTime(due) : null), `/leads/${id}`);
+}
+export async function completeTaskAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  const r = await run(() => completeTask(a, s(fd, "taskId"), s(fd, "outcome") || null), "/tasks");
+  revalidatePath(`/leads/${s(fd, "leadId")}`);
+  return r;
+}
+export async function startAbsenceAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  const end = s(fd, "endAt");
+  return run(() => startAbsence(a, s(fd, "deputyId"), end ? zonedTime(end) : null), "/absence");
+}
+export async function endAbsenceAction(_: ActionResult) {
+  const a = await requireActor();
+  return run(() => endMyAbsence(a), "/absence");
+}
+export async function ackAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  return run(() => acknowledge(a, s(fd, "id") || "all"), "/notifications");
 }

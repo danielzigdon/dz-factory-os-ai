@@ -112,6 +112,54 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await page.close();
   });
 
+  test("S01 dashboard shows CRM counts and links to the inbox", async () => {
+    await page.goto("/");
+    await expect(page.getByRole("heading", { name: "לוח בקרה" })).toBeVisible();
+    await expect(page.getByRole("link", { name: /פניות פתוחות/ })).toBeVisible();
+    await page.getByRole("link", { name: /לבדיקת כפילות/ }).click();
+    await expect(page).toHaveURL(/f=review/);
+  });
+
+  test("S04 tasks: add on the lead card, see it in my tasks, complete it", async () => {
+    await page.goto("/leads?f=all");
+    await page.getByRole("link", { name: LEAD.search }).click();
+    await expect(page.getByRole("heading", { level: 1, name: LEAD.search })).toBeVisible();
+    await page.getByLabel("משימה חדשה").fill("לשלוח דוגמת גוון (דמו)");
+    await page.getByRole("button", { name: "הוספת משימה" }).click();
+    await expect(page.getByText("לשלוח דוגמת גוון (דמו)")).toBeVisible();
+    await page.getByRole("navigation", { name: "ניווט ראשי" }).getByRole("link", { name: "משימות" }).click();
+    const row = page.getByRole("listitem").filter({ hasText: "לשלוח דוגמת גוון (דמו)" });
+    await row.getByRole("button", { name: /סימון כהושלמה/ }).click();
+    await expect(page.getByText("אין משימות פתוחות.")).toBeVisible();
+  });
+
+  test("notifications: bell shows unread, marking read clears it", async () => {
+    await page.goto("/dashboard");
+    await page.getByRole("link", { name: /התראות, 1 חדשות/ }).click();
+    await expect(page.getByText("פנייה ממתינה לטיפול 30 דקות (דמו)")).toBeVisible();
+    await page.getByRole("button", { name: "נקרא", exact: true }).click();
+    await expect(page.getByRole("link", { name: "התראות", exact: true })).toBeVisible();
+  });
+
+  test("TC-DEL-01/11 in the UI: absence moves my open leads and ending returns them", async () => {
+    await page.goto("/leads?f=unassigned");
+    const row = card(page, LEAD.dupOld);
+    await row.getByRole("combobox", { name: "שיוך לנציג" }).selectOption({ label: "מנהלת (דמו)" });
+    await row.getByRole("button", { name: "שיוך" }).click();
+    await expect(page.getByRole("link", { name: LEAD.dupOld })).toHaveCount(0);
+    await page.goto("/absence");
+    await page.getByLabel("ממלא/ת מקום").selectOption({ label: "ממלא מקום (דמו)" });
+    await page.getByRole("button", { name: "הפעלת מצב היעדרות" }).click();
+    await expect(page.getByText(/פניות שהועברו: 1\./)).toBeVisible();
+    await page.goto("/leads?f=all");
+    await expect(card(page, LEAD.dupOld).getByText("ממלא מקום (דמו)")).toBeVisible();
+    await page.goto("/absence");
+    await page.getByRole("button", { name: "סיום היעדרות והחזרת פניות" }).click();
+    await expect(page.getByRole("button", { name: "הפעלת מצב היעדרות" })).toBeVisible();
+    await page.goto("/leads?f=all");
+    await expect(card(page, LEAD.dupOld).getByText("מנהלת (דמו)")).toBeVisible();
+  });
+
   for (const width of [320, 390, 768, 1440]) {
     test(`axe: no serious violations at ${width}px`, async ({ browser }) => {
       const anonCtx = await browser.newContext({ viewport: { width, height: 900 } });
@@ -128,7 +176,18 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/lead-${width}.png`, fullPage: true });
       const detail = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
-      const bad = [...login.violations, ...inbox.violations, ...detail.violations].filter((v) => v.impact === "serious" || v.impact === "critical");
+      const more = [];
+      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/${path.slice(1)}-${width}.png`, fullPage: true });
+        more.push(...(await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), `overflow on ${path}`).toBe(false);
+        await page.goto("/leads?f=all");
+        await page.getByRole("link", { name: LEAD.plain }).click();
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      }
+      const bad = [...login.violations, ...inbox.violations, ...detail.violations, ...more].filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
       expect(overflow).toBe(false);

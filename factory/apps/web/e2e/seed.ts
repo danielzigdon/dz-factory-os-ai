@@ -9,10 +9,13 @@ async function main() {
   const tables = await db.$queryRawUnsafe<{ tablename: string }[]>("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'");
   await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} CASCADE`);
   const hash = await hashPassword(PASSWORD);
-  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }]) {
+  const ids: Record<string, string> = {};
+  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }, { email: "deputy@e2e.test", name: "ממלא מקום (דמו)", role: "deputy" }]) {
     const user = await db.user.create({ data: { ...u, teamId: "sales", emailVerified: true } });
     await db.account.create({ data: { userId: user.id, accountId: user.id, providerId: "credential", password: hash } });
+    ids[u.role] = user.id;
   }
+  await db.notification.create({ data: { userId: ids.manager!, eventId: "e2e-sla-l1", channel: "in_app", body: "פנייה ממתינה לטיפול 30 דקות (דמו)" } });
   await db.customer.create({ data: { legalName: "מבני פלדה אופק (דמו)", businessId: "516123452", phoneNormalized: "+972501000001" } });
   const mk = (contactName: string, companyName: string, phone: string, at: Date) =>
     db.lead.create({ data: { source: "website", sourceEventId: `e2e-${companyName}`, contactName, companyName, phoneNormalized: phone, status: "NEW", createdAt: at } });
