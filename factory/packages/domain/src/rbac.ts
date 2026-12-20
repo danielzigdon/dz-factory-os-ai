@@ -117,7 +117,7 @@ export function allowed(actor: Actor, resource: Resource, action: Action, record
 
 /** Field names never sent to roles without cost:read / margin:read (TC-AUTH-11). */
 export const COST_FIELDS = ["cost", "estimatedCost", "estimated_cost", "supplierPrice", "supplier_price", "priceKg", "price_kg"] as const;
-export const MARGIN_FIELDS = ["margin", "expectedMargin", "expected_margin"] as const;
+export const MARGIN_FIELDS = ["margin", "expectedMargin", "expected_margin", "marginPct", "margin_pct"] as const;
 
 export function redactSensitive<T>(value: T, role: string): T {
   const hideCost = !grantFor(role, "cost", "read");
@@ -126,9 +126,11 @@ export function redactSensitive<T>(value: T, role: string): T {
   const banned = new Set<string>([...(hideCost ? COST_FIELDS : []), ...(hideMargin ? MARGIN_FIELDS : [])]);
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
-    if (v && typeof v === "object" && !(v instanceof Date)) {
+    // Only plain objects are walked; Dates, Decimals and other class instances pass through intact.
+    const proto = v && typeof v === "object" ? Object.getPrototypeOf(v) : undefined;
+    if (proto === Object.prototype || proto === null) {
       const out: Record<string, unknown> = {};
-      for (const [k, val] of Object.entries(v)) if (!banned.has(k)) out[k] = walk(val);
+      for (const [k, val] of Object.entries(v as Record<string, unknown>)) if (!banned.has(k)) out[k] = walk(val);
       return out;
     }
     return v;

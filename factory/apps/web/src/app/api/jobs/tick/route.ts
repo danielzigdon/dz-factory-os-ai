@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { runAbsenceTick } from "@/server/delegation";
 import { runSlaTick } from "@/server/sla";
+import { expireQuotes } from "@/server/quotes";
 
 export const dynamic = "force-dynamic";
 
@@ -18,5 +19,6 @@ export async function GET(req: Request) {
   if (!authorized(req)) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const absence = await runAbsenceTick();
   const sla = await runSlaTick();
-  return NextResponse.json({ absence, sla });
+  const quotes = await expireQuotes();
+  return NextResponse.json({ absence, sla, quotes });
 }

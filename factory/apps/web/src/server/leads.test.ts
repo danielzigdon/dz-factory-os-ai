@@ -80,7 +80,7 @@ describe("S02 lead actions", () => {
     await db.interaction.createMany({ data: [1, 2, 3].map((i) => ({ leadId: a.id, channel: "phone", direction: "in", summary: String(i) })) });
     await db.attachment.create({ data: { entity: "lead", entityId: a.id, storageKey: "k", mime: "text/plain", size: 1, sha256: "x" } });
     const moved = await mergeLeads(act(mgr), a.id, b.id);
-    expect(moved).toEqual({ tasks: 2, interactions: 3, attachments: 1 });
+    expect(moved).toEqual({ tasks: 2, interactions: 3, attachments: 1, opportunity: 0 });
     expect(await db.activityTask.count({ where: { leadId: b.id } })).toBe(2);
     expect(await db.interaction.count({ where: { leadId: b.id } })).toBe(3);
     expect(await db.lead.findUniqueOrThrow({ where: { id: a.id } })).toMatchObject({ status: "MERGED", mergedIntoId: b.id });

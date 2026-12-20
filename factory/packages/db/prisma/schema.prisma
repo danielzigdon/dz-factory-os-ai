@@ -207,6 +207,7 @@ model Lead {
   tasks           ActivityTask[]
   interactions    Interaction[]
   slaTimers       SlaTimer[]
+  opportunity     Opportunity?
 
   @@unique([source, sourceEventId])
   @@index([status, createdAt])
@@ -385,4 +386,123 @@ model SlaTimer {
 
   @@unique([leadId, level, cycle])
   @@map("sla_timers")
+}
+
+// ---- Sprint 3: A-03 / A-05 / A-06 opportunities and internal quotes ----
+
+model Opportunity {
+  id             String    @id @default(uuid()) @db.Uuid
+  leadId         String    @unique @map("lead_id") @db.Uuid
+  customerId     String?   @map("customer_id") @db.Uuid
+  source         String
+  ownerId        String?   @map("owner_id") @db.Uuid
+  stage          String    @default("QUOTED") // QUOTED NEGOTIATION WON LOST
+  expectedValue  Int?      @map("expected_value") // agorot
+  expectedMargin Decimal?  @map("expected_margin") @db.Decimal(6, 2)
+  lostReasonCode String?   @map("lost_reason_code")
+  lostReasonNote String?   @map("lost_reason_note")
+  closedAt       DateTime? @map("closed_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  lead           Lead      @relation(fields: [leadId], references: [id])
+  quotes         Quote[]
+
+  @@index([ownerId])
+  @@index([stage])
+  @@map("opportunities")
+}
+
+model Quote {
+  id                 String    @id @default(uuid()) @db.Uuid
+  opportunityId      String    @map("opportunity_id") @db.Uuid
+  origin             String    @default("internal") // internal | priority
+  priorityQuoteId    String?   @unique @map("priority_quote_id")
+  currentVersionId   String?   @map("current_version_id") @db.Uuid
+  status             String    @default("DRAFT")
+  currency           String    @default("ILS")
+  validUntil         DateTime? @map("valid_until") @db.Timestamptz
+  syncState          String?   @map("sync_state")
+  externalDocumentId String?   @map("external_document_id")
+  externalVersion    String?   @map("external_version")
+  idempotencyKey     String    @unique @map("idempotency_key")
+  linkVerifiedAt     DateTime? @map("link_verified_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  opportunity        Opportunity    @relation(fields: [opportunityId], references: [id])
+  versions           QuoteVersion[]
+
+  @@index([status])
+  @@map("quotes")
+}
+
+model QuoteVersion {
+  id             String    @id @default(uuid()) @db.Uuid
+  quoteId        String    @map("quote_id") @db.Uuid
+  version        Int
+  source         String    @default("internal")
+  snapshot       Json
+  snapshotHash   String    @map("snapshot_hash")
+  costConfidence String    @map("cost_confidence")
+  createdById    String?   @map("created_by") @db.Uuid
+  lockedAt       DateTime? @map("locked_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  quote          Quote     @relation(fields: [quoteId], references: [id])
+  lines          QuoteLine[]
+  approvals      Approval[]
+
+  @@unique([quoteId, version])
+  @@map("quote_versions")
+}
+
+model QuoteLine {
+  id             String  @id @default(uuid()) @db.Uuid
+  quoteVersionId String  @map("quote_version_id") @db.Uuid
+  itemRef        String  @map("item_ref")
+  qty            Int
+  partsCount     Int?    @map("parts_count")
+  sqm            Decimal @db.Decimal(12, 4)
+  uom            String  @default("sqm")
+  ral            String?
+  complexity     String
+  listPrice      Int     @map("list_price")
+  extras         Int     @default(0)
+  discount       Decimal @default(0) @db.Decimal(5, 2)
+  net            Int
+  vatRate        Decimal @map("vat_rate") @db.Decimal(4, 3)
+  estimatedCost  Int     @map("estimated_cost")
+  costConfidence String  @map("cost_confidence")
+  version        QuoteVersion @relation(fields: [quoteVersionId], references: [id])
+
+  @@map("quote_lines")
+}
+
+model Approval {
+  id             String    @id @default(uuid()) @db.Uuid
+  quoteVersionId String    @map("quote_version_id") @db.Uuid
+  requestedById  String    @map("requested_by") @db.Uuid
+  approvedById   String?   @map("approved_by") @db.Uuid
+  reason         String
+  decision       String    @default("pending") // pending | approved | rejected | auto
+  note           String?
+  validUntil     DateTime? @map("valid_until") @db.Timestamptz
+  timestamp      DateTime  @default(now()) @db.Timestamptz
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz
+  version        QuoteVersion @relation(fields: [quoteVersionId], references: [id])
+
+  @@index([decision])
+  @@map("approvals")
+}
+
+model SyncJob {
+  id             String    @id @default(uuid()) @db.Uuid
+  kind           String // quote_push (mock until Priority is approved)
+  entityId       String    @map("entity_id") @db.Uuid
+  idempotencyKey String    @unique @map("idempotency_key")
+  status         String    @default("queued") // queued | done | failed
+  attempts       Int       @default(0)
+  lastError      String?   @map("last_error")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@map("sync_jobs")
 }

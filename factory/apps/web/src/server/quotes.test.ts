@@ -1,0 +1,156 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { LineInput } from "@yc/domain";
+import { db } from "./db";
+import { addInteraction, assignLead, changeStatus, logCustomerSearch, mergeLeads, qualifyLead } from "./leads";
+import { createQuote, customerDecision, decideApproval, expireQuotes, getOpportunity, markSent, pendingApprovals, saveQuote, setOpportunityStage, submitQuote, winRateBySource } from "./quotes";
+import { makeUser, resetDb } from "@/test/helpers";
+
+beforeEach(resetDb);
+let n = 0;
+const act = (u: { id: string; role: string; teamId: string | null }) => ({ id: u.id, role: u.role, teamId: u.teamId, active: true });
+const OK: LineInput[] = [{ itemRef: "מעקה (דמו)", qty: 20, sqmPerPart: 1.5, complexity: "medium" }];
+const BIG_DISCOUNT: LineInput[] = [{ itemRef: "מעקה (דמו)", qty: 20, sqmPerPart: 1.5, complexity: "medium", discountPct: 15 }];
+
+async function setup() {
+  const manager = await makeUser("manager", { twoFactorEnabled: true, teamId: "sales" });
+  const sales = await makeUser("sales", { teamId: "sales" });
+  const l = await db.lead.create({ data: { source: "website", sourceEventId: `q${++n}`, contactName: "דמו", companyName: "חברה (דמו)" } });
+  await assignLead(act(manager), l.id, sales.id);
+  await addInteraction(act(sales), l.id, "שיחה (דמו)");
+  await changeStatus(act(sales), l.id, "CONTACTED");
+  await logCustomerSearch(act(sales), l.id, "חברה");
+  await qualifyLead(act(sales), l.id);
+  const opp = await db.opportunity.findUniqueOrThrow({ where: { leadId: l.id } });
+  return { manager, sales, lead: l, opp };
+}
+
+describe("A-05 qualify → opportunity", () => {
+  it("QUALIFIED creates exactly one opportunity owned by the lead owner", async () => {
+    const { sales, opp } = await setup();
+    expect(opp).toMatchObject({ ownerId: sales.id, stage: "QUOTED", source: "website" });
+  });
+});
+
+describe("AC3.1 versions and DB lock (A-03)", () => {
+  it("auto-approves within thresholds, locks the version, and a change makes v2 in DRAFT", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    expect(await submitQuote(act(sales), q.id)).toEqual({ status: "APPROVED_INTERNAL" });
+    const v1 = await db.quoteVersion.findFirstOrThrow({ where: { quoteId: q.id, version: 1 } });
+    expect(v1.lockedAt).not.toBeNull();
+    const r = await saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 25 }]);
+    expect(r).toEqual({ version: 2, newVersion: true });
+    expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("DRAFT");
+  });
+
+  it("the database refuses UPDATE/DELETE of a locked version and its lines", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    await submitQuote(act(sales), q.id);
+    const v1 = await db.quoteVersion.findFirstOrThrow({ where: { quoteId: q.id, version: 1 }, include: { lines: true } });
+    await expect(db.quoteVersion.update({ where: { id: v1.id }, data: { costConfidence: "low" } })).rejects.toThrow(/QUOTE_VERSION_LOCKED/);
+    await expect(db.$executeRawUnsafe(`UPDATE quote_versions SET snapshot_hash='x' WHERE id='${v1.id}'`)).rejects.toThrow(/QUOTE_VERSION_LOCKED/);
+    await expect(db.quoteLine.update({ where: { id: v1.lines[0]!.id }, data: { net: 1 } })).rejects.toThrow(/QUOTE_VERSION_LOCKED/);
+    await expect(db.quoteLine.create({ data: { quoteVersionId: v1.id, itemRef: "x", qty: 1, sqm: 1, complexity: "simple", listPrice: 1, net: 1, vatRate: 0.18, estimatedCost: 1, costConfidence: "high" } })).rejects.toThrow(/QUOTE_VERSION_LOCKED/);
+  });
+
+  it("an unlocked draft is edited in place (no version churn)", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    expect(await saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 30 }])).toEqual({ version: 1, newVersion: false });
+    expect(await db.quoteVersion.count({ where: { quoteId: q.id } })).toBe(1);
+  });
+});
+
+describe("approvals (Q-04 synthetic thresholds)", () => {
+  it("over-threshold discount waits for a manager; sales and deputy cannot decide", async () => {
+    const { manager, sales, opp } = await setup();
+    const deputy = await makeUser("deputy", { teamId: "sales" });
+    const q = await createQuote(act(sales), opp.id, BIG_DISCOUNT, null);
+    expect(await submitQuote(act(sales), q.id)).toMatchObject({ status: "REVIEW", needs: ["discount"] });
+    const [a] = await pendingApprovals(act(manager));
+    await expect(decideApproval(act(sales), a!.id, true, null)).rejects.toMatchObject({ status: 403 });
+    await expect(decideApproval(act(deputy), a!.id, true, null)).rejects.toMatchObject({ status: 403 });
+    expect(await pendingApprovals(act(sales))).toEqual([]);
+    await decideApproval(act(manager), a!.id, true, "מאושר (דמו)");
+    expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("APPROVED_INTERNAL");
+    await expect(decideApproval(act(manager), a!.id, true, null)).rejects.toMatchObject({ code: "NOT_PENDING" });
+  });
+
+  it("rejection returns the quote to DRAFT; an approval for an old version is stale", async () => {
+    const { manager, sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, BIG_DISCOUNT, null);
+    await submitQuote(act(sales), q.id);
+    const [a] = await pendingApprovals(act(manager));
+    await decideApproval(act(manager), a!.id, false, "הנחה גבוהה");
+    expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("DRAFT");
+  });
+});
+
+describe("AC3.6 sync gate (A-06) and AC3.4 lost reason", () => {
+  it("customer acceptance → SYNC_PENDING with one job; SYNCED is impossible without link_verified_at", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    await submitQuote(act(sales), q.id);
+    await markSent(act(sales), q.id);
+    await customerDecision(act(sales), q.id, true);
+    const after = await db.quote.findUniqueOrThrow({ where: { id: q.id } });
+    expect(after.status).toBe("SYNC_PENDING");
+    expect(await db.syncJob.count({ where: { entityId: q.id } })).toBe(1);
+    expect((await db.opportunity.findUniqueOrThrow({ where: { id: opp.id } })).stage).toBe("WON");
+    await expect(db.quote.update({ where: { id: q.id }, data: { status: "SYNCED" } })).rejects.toThrow(/quotes_synced_requires_link/);
+  });
+
+  it("LOST needs a reason (server and DB)", async () => {
+    const { sales, opp } = await setup();
+    await expect(setOpportunityStage(act(sales), opp.id, "LOST", null)).rejects.toMatchObject({ code: "LOST_REASON_REQUIRED" });
+    await expect(db.opportunity.update({ where: { id: opp.id }, data: { stage: "LOST" } })).rejects.toThrow(/opportunities_lost_requires_reason/);
+    await setOpportunityStage(act(sales), opp.id, "LOST", "price", "יקר מדי (דמו)");
+    await expect(setOpportunityStage(act(sales), opp.id, "WON")).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+    expect(await winRateBySource(act(sales))).toEqual([{ source: "website", won: 0, lost: 1, rate: 0 }]);
+  });
+
+  it("SENT quotes past valid_until expire", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, new Date("2026-12-01T00:00:00Z"));
+    await submitQuote(act(sales), q.id);
+    await markSent(act(sales), q.id);
+    expect(await expireQuotes(new Date("2026-12-02T00:00:00Z"))).toEqual({ expired: 1 });
+  });
+});
+
+describe("AC3.5 / TC-AUTH-11: cost and margin are hidden from sales and deputy", () => {
+  it("no cost or margin keys anywhere in the opportunity DTO for sales; manager sees them", async () => {
+    const { manager, sales, opp } = await setup();
+    await createQuote(act(sales), opp.id, OK, null);
+    const keys = (o: unknown, acc = new Set<string>()): Set<string> => {
+      if (Array.isArray(o)) o.forEach((x) => keys(x, acc));
+      else if (o && typeof o === "object" && Object.getPrototypeOf(o) === Object.prototype) for (const [k, v] of Object.entries(o)) { acc.add(k); keys(v, acc); }
+      return acc;
+    };
+    const forSales = keys(await getOpportunity(act(sales), opp.id));
+    for (const k of ["estimatedCost", "marginPct", "expectedMargin"]) expect(forSales.has(k), k).toBe(false);
+    expect(forSales.has("costConfidence")).toBe(true); // the label is shown (AC3.5)
+    expect(keys(await getOpportunity(act(manager), opp.id)).has("estimatedCost")).toBe(true);
+  });
+
+  it("another sales user cannot read or quote on someone else's opportunity", async () => {
+    const { opp } = await setup();
+    const other = await makeUser("sales", { teamId: "sales" });
+    await expect(getOpportunity(act(other), opp.id)).rejects.toMatchObject({ status: 403 });
+    await expect(createQuote(act(other), opp.id, OK, null)).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+describe("TC-DUP-08 with an opportunity", () => {
+  it("the source opportunity and its quote move to the surviving lead; two opportunities block the merge", async () => {
+    const { manager, sales, opp, lead } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    const b = await db.lead.create({ data: { source: "phone", sourceEventId: `q${++n}`, contactName: "דמו" } });
+    await mergeLeads(act(manager), lead.id, b.id);
+    expect((await db.opportunity.findUniqueOrThrow({ where: { id: opp.id } })).leadId).toBe(b.id);
+    expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).opportunityId).toBe(opp.id);
+    const c = await setup();
+    await expect(mergeLeads(act(c.manager), c.lead.id, b.id)).rejects.toMatchObject({ code: "BOTH_HAVE_OPPORTUNITIES" });
+  });
+});

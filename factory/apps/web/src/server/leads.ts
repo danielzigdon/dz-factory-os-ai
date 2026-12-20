@@ -143,6 +143,8 @@ export async function qualifyLead(actor: Actor, leadId: string) {
       await audit(tx, { actorId: actor.id, entity: "customers", entityId: c.id, action: "create_internal", after: { fromLead: leadId } });
     }
     await tx.lead.update({ where: { id: leadId }, data: { status: "QUALIFIED", customerId } });
+    // A-05: QUALIFIED creates the opportunity (lead_id UNIQUE). Owner = the lead's permanent owner (A-09, TC-DEL-11).
+    await tx.opportunity.create({ data: { leadId, customerId, source: lead.source, ownerId: lead.originalOwnerId ?? actor.id, stage: "QUOTED" } });
     await audit(tx, { actorId: actor.id, entity: "leads", entityId: leadId, action: "status", before: { status: lead.status }, after: { status: "QUALIFIED", customerId } });
     return { customerId };
   });
@@ -158,6 +160,8 @@ export async function mergeLeads(actor: Actor, sourceId: string, targetId: strin
   ]);
   if (!a || !b) throw badRequest("NOT_FOUND");
   if (a.status === "MERGED" || b.status === "MERGED") throw conflict("ALREADY_MERGED");
+  const [oa, ob] = await Promise.all([db.opportunity.findUnique({ where: { leadId: sourceId } }), db.opportunity.findUnique({ where: { leadId: targetId } })]);
+  if (oa && ob) throw conflict("BOTH_HAVE_OPPORTUNITIES");
   // TC-DUP-09: never merge across two different Priority customers.
   const pa = a.customer?.priorityCustomerId;
   const pb = b.customer?.priorityCustomerId;
@@ -171,6 +175,7 @@ export async function mergeLeads(actor: Actor, sourceId: string, targetId: strin
       tasks: (await tx.activityTask.updateMany({ where: { leadId: sourceId }, data: { leadId: targetId } })).count,
       interactions: (await tx.interaction.updateMany({ where: { leadId: sourceId }, data: { leadId: targetId } })).count,
       attachments: (await tx.attachment.updateMany({ where: { entity: "lead", entityId: sourceId }, data: { entityId: targetId } })).count,
+      opportunity: oa ? (await tx.opportunity.update({ where: { id: oa.id }, data: { leadId: targetId } }), 1) : 0, // its quotes follow (TC-DUP-08)
     };
     await tx.lead.update({ where: { id: sourceId }, data: { status: "MERGED", mergedIntoId: targetId } });
     if (!b.customerId && a.customerId) await tx.lead.update({ where: { id: targetId }, data: { customerId: a.customerId } });

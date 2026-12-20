@@ -9,7 +9,9 @@ export const ERROR_LABEL: Record<string, string> = {
   FORBIDDEN: "אין הרשאה לפעולה זו.", INVALID_TRANSITION: "מעבר הסטטוס אינו אפשרי מהמצב הנוכחי.",
   CUSTOMER_SEARCH_REQUIRED: "לפני הסמכה יש לחפש לקוח קיים או לקשר לקוח.", DIFFERENT_PRIORITY_CUSTOMERS: "לא ניתן למזג שני לקוחות Priority שונים. נשלחה התראה למנהל.",
   INVALID_OWNER: "לא ניתן לשייך למשתמש זה.", INVALID_DEPUTY: "יש לבחור ממלא/ת מקום פעיל/ה.", ABSENCE_ACTIVE: "כבר מוגדרת היעדרות פעילה.",
-  NO_ACTIVE_ABSENCE: "אין היעדרות פעילה.", END_IN_PAST: "מועד הסיום חייב להיות בעתיד.", ALREADY_DONE: "המשימה כבר הושלמה.", NOT_FOUND: "הרשומה לא נמצאה.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.",
+  NO_ACTIVE_ABSENCE: "אין היעדרות פעילה.", END_IN_PAST: "מועד הסיום חייב להיות בעתיד.", ALREADY_DONE: "המשימה כבר הושלמה.", NOT_FOUND: "הרשומה לא נמצאה.", BOTH_HAVE_OPPORTUNITIES: "לשתי הפניות יש הזדמנות. יש לסגור אחת מהן לפני מיזוג.",
+  OPPORTUNITY_CLOSED: "ההזדמנות סגורה.", READ_ONLY_PRIORITY_QUOTE: "הצעה מ-Priority לקריאה בלבד.", NOT_PENDING: "האישור כבר טופל.", STALE_VERSION: "קיימת גרסה חדשה יותר להצעה.",
+  LOST_REASON_REQUIRED: "יש לבחור סיבת הפסד.", INVALID_QTY: "כמות לא תקינה.", INVALID_SQM: "שטח לא תקין.", INVALID_DISCOUNT: "הנחה לא תקינה.", NO_LINES: "יש להוסיף לפחות שורה אחת.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.",
 };
 export const fmtDate = (d: Date | string | null | undefined) =>
   d ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(new Date(d)) : "—";
