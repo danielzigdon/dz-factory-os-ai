@@ -659,3 +659,22 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 - Fixes found by the checks: table regions are `relative` so `sr-only` header cells no longer escape the scroll area at 320px; inputs `min-w-0`.
 - Checks: Playwright `leads.spec.ts` **27/27** (new: S03, S08/UAT 6, S07, S09, S12 retry + sync, S10/S01, S11/A-02 invite once + deactivate, A-07 sales has no cost/integration/users/reports screens and gets 404; axe serious/critical 0 and no overflow at 320/390/768/1440 on all 13 screens), domain 93/93, integration 9/9, web vitest 79/79, acceptance 43/44 (TC-DEL-07 conflict above, unchanged), typecheck/lint/build clean.
 - Next: ChatGPT BUILD-P4-ACCEPT + review of 2bd9846 and this commit; reconcile TC-DEL-07. Claude starts Phase 5 (floor scan station, stock, quality, TV board; docs 26/27, TC-SCAN, TC-RCV).
+
+### 2026-12-20 — ChatGPT review and synthetic build handoff
+
+Base `9312b809e4ff136aa755363eba9d93afd41e3fdd` → code result `2a2c9ca369dbb0476810e8366079edf0cb2ec765` on `claude/new-session-31hftf`. All changes use synthetic data and the mock Priority adapter. No Production deployment or Vercel protection changes were made.
+
+- **BUILD-P1-REVIEW · VERIFIED** for the implemented foundation. Re-ran the auth, duplicate and regression acceptance suites against disposable PostgreSQL, including the MFA, rate-limit and database-guard fixes.
+- **BUILD-P2-ACCEPT / REVIEW · VERIFIED** for the implemented SLA and delegation flows. Reconciled TC-DEL-07 with the per-recipient/channel uniqueness rule. The acceptance run includes parallel ticks and the existing TC-DEL-01..12 cases.
+- **BUILD-P3-REVIEW · VERIFIED after fixes** for the synthetic quote workflows. Concurrent quote edits and decisions now serialize on the quote row and reject stale versions. Added regression coverage.
+- **BUILD-P4-REVIEW · VERIFIED for the configured synthetic company only.** Fixed customer-card record scope and removed customer names from production work-order responses. The sync worker and retry queue share a lease. A different synthetic company with identical external IDs is rejected before any mirror writes. Multi-company access and source mapping remain open under Q-05/Q-06.
+- **BUILD-P5 · implementation and local checks complete.** Added floor scanning, explicit physical-line confirmation, unit splitting, historical carrier assignment, private photo handling, quality and shipping transitions, powder receipt and stock movements, and a read-only TV board. TC-SCAN-01..15 and TC-RCV-01..06 run against synthetic records. Real scanner, tablet, printer, accessibility devices and on-site safety checks remain unverified.
+- **BUILD-P6 · local hardening complete, hosted Preview BLOCKED.** Added synthetic supplier terms, versioned cost sheets with independent approval and a read-only mock assistant. Updated vulnerable transitive dependencies. No live AI or Priority connection. The application still needs an approved hosted PostgreSQL and protected Preview configuration; neither was provisioned here. Vercel reported the existing preview project's deployment for the code SHA as CANCELED. Its protection metadata remains enabled for all deployments. No factory Preview was verified.
+
+Checks on the code result with Node 22, local PostgreSQL and Chromium
+
+- Domain Vitest 93/93, integration 9/9, web 116/116, acceptance 44/44, Playwright 31/31. Typecheck, lint and Next build passed.
+- Domain coverage 100% lines, 95.09% branches. The production dependency audit reported zero vulnerabilities. Prisma migration diff reported no difference.
+- Playwright checked RTL screens and axe at 320, 390, 768 and 1440 pixels. Local Lighthouse on the authenticated dashboard scored performance 96, accessibility 100, best practices 100 and SEO 60. SEO was reduced by the non-crawlable authenticated page. Desktop and mobile floor screenshots were inspected.
+
+Business decisions, hosted verification and actual equipment validation remain open. Keep the existing gates for real data, Priority, Production, protection and secrets.
