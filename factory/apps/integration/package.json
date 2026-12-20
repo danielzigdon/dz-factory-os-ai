@@ -10,6 +10,18 @@
     "test": "vitest run --passWithNoTests",
     "start": "tsx src/index.ts"
   },
-  "dependencies": { "@yc/domain": "workspace:*", "pino": "10.4.0" },
-  "devDependencies": { "tsx": "4.23.16" }
+  "dependencies": {
+    "@yc/domain": "workspace:*",
+    "pino": "10.4.0",
+    "@yc/db": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "4.23.16"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./mock": "./src/mock.ts",
+    "./sync": "./src/sync.ts",
+    "./types": "./src/types.ts"
+  }
 }

@@ -147,12 +147,17 @@ model Customer {
   phoneNormalized    String?   @map("phone_normalized")
   emailNormalized    String?   @map("email_normalized")
   mergedIntoId       String?   @map("merged_into_id") @db.Uuid
+  city               String?
+  payloadHash        String?   @map("payload_hash")
+  lastSyncedAt       DateTime? @map("last_synced_at") @db.Timestamptz
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   contacts           CustomerContact[]
   leads              Lead[]
   interactions       Interaction[]
+  orders             Order[]
+  quotes             Quote[]
 
   @@index([phoneNormalized])
   @@index([emailNormalized])
@@ -414,7 +419,8 @@ model Opportunity {
 
 model Quote {
   id                 String    @id @default(uuid()) @db.Uuid
-  opportunityId      String    @map("opportunity_id") @db.Uuid
+  opportunityId      String?   @map("opportunity_id") @db.Uuid
+  customerId         String?   @map("customer_id") @db.Uuid
   origin             String    @default("internal") // internal | priority
   priorityQuoteId    String?   @unique @map("priority_quote_id")
   currentVersionId   String?   @map("current_version_id") @db.Uuid
@@ -428,8 +434,10 @@ model Quote {
   linkVerifiedAt     DateTime? @map("link_verified_at") @db.Timestamptz
   createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
   updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz
-  opportunity        Opportunity    @relation(fields: [opportunityId], references: [id])
+  opportunity        Opportunity?   @relation(fields: [opportunityId], references: [id])
+  customer           Customer?      @relation(fields: [customerId], references: [id])
   versions           QuoteVersion[]
+  orders             Order[]
 
   @@index([status])
   @@map("quotes")
@@ -505,4 +513,168 @@ model SyncJob {
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("sync_jobs")
+}
+
+// ---- Sprint 4: A-04 read mirrors (written only by the integration service), sync log, supplier prices ----
+
+model Item {
+  id               String    @id @default(uuid()) @db.Uuid
+  priorityPartName String    @unique @map("priority_part_name")
+  description      String
+  uom              String
+  type             String
+  payloadHash      String    @map("payload_hash")
+  lastSyncedAt     DateTime  @map("last_synced_at") @db.Timestamptz
+  orderLines       OrderLine[]
+  workOrders       WorkOrder[]
+
+  @@map("items")
+}
+
+model Order {
+  id              String    @id @default(uuid()) @db.Uuid
+  priorityOrderId String    @unique @map("priority_order_id")
+  customerId      String?   @map("customer_id") @db.Uuid
+  quoteId         String?   @map("quote_id") @db.Uuid
+  priorityQuoteRef String?  @map("priority_quote_ref")
+  status          String
+  orderedAt       DateTime  @map("ordered_at") @db.Timestamptz
+  dueAt           DateTime? @map("due_at") @db.Timestamptz
+  total           Int // agorot, before VAT
+  payloadHash     String    @map("payload_hash")
+  lastSyncedAt    DateTime  @map("last_synced_at") @db.Timestamptz
+  customer        Customer? @relation(fields: [customerId], references: [id])
+  quote           Quote?    @relation(fields: [quoteId], references: [id])
+  lines           OrderLine[]
+  workOrders      WorkOrder[]
+  shipments       Shipment[]
+  invoices        Invoice[]
+
+  @@index([customerId])
+  @@index([dueAt])
+  @@map("orders")
+}
+
+model OrderLine {
+  id          String @id @default(uuid()) @db.Uuid
+  orderId     String @map("order_id") @db.Uuid
+  lineNo      Int    @map("line_no")
+  itemId      String? @map("item_id") @db.Uuid
+  qty         Int
+  shippedQty  Int    @map("shipped_qty")
+  invoicedQty Int    @map("invoiced_qty")
+  ral         String?
+  order       Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  item        Item?  @relation(fields: [itemId], references: [id])
+
+  @@unique([orderId, lineNo])
+  @@map("order_lines")
+}
+
+model WorkOrder {
+  id           String    @id @default(uuid()) @db.Uuid
+  priorityWoId String    @unique @map("priority_wo_id")
+  orderId      String?   @map("order_id") @db.Uuid
+  itemId       String?   @map("item_id") @db.Uuid
+  plannedQty   Int       @map("planned_qty")
+  producedQty  Int       @map("produced_qty")
+  goodQty      Int       @map("good_qty")
+  status       String
+  ral          String?
+  station      String?
+  plannedStart DateTime? @map("planned_start") @db.Timestamptz
+  plannedEnd   DateTime? @map("planned_end") @db.Timestamptz
+  payloadHash  String    @map("payload_hash")
+  lastSyncedAt DateTime  @map("last_synced_at") @db.Timestamptz
+  order        Order?    @relation(fields: [orderId], references: [id])
+  item         Item?     @relation(fields: [itemId], references: [id])
+
+  @@index([status])
+  @@map("work_orders")
+}
+
+model Shipment {
+  id                 String    @id @default(uuid()) @db.Uuid
+  priorityDeliveryId String    @unique @map("priority_delivery_id")
+  orderId            String?   @map("order_id") @db.Uuid
+  shippedQty         Int       @map("shipped_qty")
+  status             String
+  shippedAt          DateTime? @map("shipped_at") @db.Timestamptz
+  payloadHash        String    @map("payload_hash")
+  lastSyncedAt       DateTime  @map("last_synced_at") @db.Timestamptz
+  order              Order?    @relation(fields: [orderId], references: [id])
+
+  @@map("shipments")
+}
+
+model Invoice {
+  id                String    @id @default(uuid()) @db.Uuid
+  priorityInvoiceId String    @unique @map("priority_invoice_id")
+  orderId           String?   @map("order_id") @db.Uuid
+  invoicedQty       Int       @map("invoiced_qty")
+  total             Int // agorot, before VAT
+  issuedAt          DateTime  @map("issued_at") @db.Timestamptz
+  payloadHash       String    @map("payload_hash")
+  lastSyncedAt      DateTime  @map("last_synced_at") @db.Timestamptz
+  order             Order?    @relation(fields: [orderId], references: [id])
+
+  @@map("invoices")
+}
+
+model SyncRun {
+  id         String    @id @default(uuid()) @db.Uuid
+  trigger    String // schedule | manual | retry
+  actorId    String?   @map("actor_id") @db.Uuid
+  status     String    @default("running") // running | ok | partial | failed
+  startedAt  DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  finishedAt DateTime? @map("finished_at") @db.Timestamptz
+  stats      Json      @default("{}")
+  errors     SyncError[]
+
+  @@index([startedAt])
+  @@map("sync_runs")
+}
+
+model SyncError {
+  id                 String    @id @default(uuid()) @db.Uuid
+  runId              String    @map("run_id") @db.Uuid
+  entity             String
+  externalId         String    @map("external_id")
+  message            String
+  retryCount         Int       @default(0) @map("retry_count")
+  retryRequestedAt   DateTime? @map("retry_requested_at") @db.Timestamptz
+  retryRequestedById String?   @map("retry_requested_by_id") @db.Uuid
+  resolvedAt         DateTime? @map("resolved_at") @db.Timestamptz
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  run                SyncRun   @relation(fields: [runId], references: [id])
+
+  @@index([resolvedAt])
+  @@map("sync_errors")
+}
+
+model Supplier {
+  id                 String  @id @default(uuid()) @db.Uuid
+  name               String  @unique
+  prioritySupplierId String? @unique @map("priority_supplier_id")
+  prices             SupplierPrice[]
+
+  @@map("suppliers")
+}
+
+model SupplierPrice {
+  id           String    @id @default(uuid()) @db.Uuid
+  supplierId   String    @map("supplier_id") @db.Uuid
+  powderSku    String    @map("powder_sku")
+  description  String?
+  priceKg      Int       @map("price_kg") // agorot per kg
+  moqKg        Int       @map("moq_kg")
+  leadTimeDays Int       @map("lead_time_days")
+  validFrom    DateTime  @map("valid_from") @db.Timestamptz
+  validTo      DateTime? @map("valid_to") @db.Timestamptz
+  createdById  String    @map("created_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  supplier     Supplier  @relation(fields: [supplierId], references: [id])
+
+  @@index([powderSku])
+  @@map("supplier_prices")
 }

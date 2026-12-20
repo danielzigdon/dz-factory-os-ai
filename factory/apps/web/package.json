@@ -16,6 +16,7 @@
     "@better-auth/utils": "0.4.2",
     "@yc/db": "workspace:*",
     "@yc/domain": "workspace:*",
+    "@yc/integration": "workspace:*",
     "better-auth": "1.7.7",
     "lucide-react": "1.55.0",
     "next": "16.4.6",

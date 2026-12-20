@@ -14,6 +14,8 @@ export const DEFAULT_SETTINGS = {
   "sla.l2_minutes": 60,
   "sla.auto_transfer": false,
   "intake.rate_limit_per_minute": 30,
+  "integration.sync_interval_minutes": 15,
+  "integration.retry_limit": 3,
 } as const;
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;
 

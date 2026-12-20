@@ -24,6 +24,8 @@ async function loadOpportunity(actor: Actor, id: string, action: "read" | "creat
 async function loadQuote(actor: Actor, id: string, action: "read" | "create" | "update") {
   const q = await db.quote.findUnique({ where: { id } });
   if (!q) throw badRequest("NOT_FOUND");
+  // Priority-imported quotes (A-06) have no opportunity and are read-only in the web app.
+  if (!q.opportunityId) throw conflict("READ_ONLY_PRIORITY_QUOTE");
   const opp = await loadOpportunity(actor, q.opportunityId, action);
   return { q, opp };
 }
@@ -173,6 +175,29 @@ export async function customerDecision(actor: Actor, quoteId: string, accepted: 
       await tx.opportunity.update({ where: { id: opp.id }, data: { stage: "WON", closedAt: now, expectedValue: (v.snapshot as { net: number }).net } });
     }
     await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "customer_accepted", after: { status: "SYNC_PENDING", version: v.version } });
+  });
+}
+
+/**
+ * A-06: record which Priority document an accepted quote became. This is only a claim: the quote stays
+ * SYNC_PENDING until the integration service reads the document and finds the same customer and amount.
+ */
+export async function setExternalDocument(actor: Actor, quoteId: string, docIdRaw: string) {
+  const docId = docIdRaw.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{3,30}$/.test(docId)) throw badRequest("INVALID_DOCUMENT_ID");
+  const { q } = await loadQuote(actor, quoteId, "update");
+  if (q.status !== "SYNC_PENDING") throw conflict("INVALID_TRANSITION");
+  // A standalone read-only import of the same document may exist; verification supersedes it (A-06).
+  const taken = await db.quote.findFirst({
+    where: {
+      OR: [{ priorityQuoteId: docId }, { externalDocumentId: docId }], NOT: [{ id: q.id }, { origin: "priority", opportunityId: null, orders: { none: {} } }],
+      syncState: { not: { startsWith: "superseded:" } },
+    },
+  });
+  if (taken) throw conflict("DOCUMENT_ALREADY_LINKED");
+  await db.$transaction(async (tx) => {
+    await tx.quote.update({ where: { id: q.id }, data: { externalDocumentId: docId, syncState: "link_claimed" } });
+    await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "link_claimed", before: { externalDocumentId: q.externalDocumentId }, after: { externalDocumentId: docId } });
   });
 }
 

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { runAbsenceTick } from "@/server/delegation";
 import { runSlaTick } from "@/server/sla";
 import { expireQuotes } from "@/server/quotes";
+import { runIntegrationTick } from "@/server/integration";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +15,12 @@ function authorized(req: Request) {
   return got.length === want.length && timingSafeEqual(got, want);
 }
 
-/** Recurring job (Vercel Cron or any scheduler): end due absences, then fire SLA levels. Idempotent. */
+/** Recurring job (Vercel Cron or any scheduler): end due absences, fire SLA levels, expire quotes, run the mock Priority read sync. Idempotent. */
 export async function GET(req: Request) {
   if (!authorized(req)) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const absence = await runAbsenceTick();
   const sla = await runSlaTick();
   const quotes = await expireQuotes();
-  return NextResponse.json({ absence, sla, quotes });
+  const integration = await runIntegrationTick();
+  return NextResponse.json({ absence, sla, quotes, integration: { ran: integration.ran, ...(integration.ran ? { status: integration.status } : {}) } });
 }

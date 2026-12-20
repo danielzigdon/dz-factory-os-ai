@@ -20,7 +20,7 @@ export default async function ApprovalsPage() {
         <ul className="space-y-3">
           {rows.map((a) => {
             const q = a.version.quote;
-            const name = q.opportunity.lead.companyName || q.opportunity.lead.contactName;
+            const name = q.opportunity ? q.opportunity.lead.companyName || q.opportunity.lead.contactName : "—";
             const s = a.version.snapshot as Partial<QuoteCalc>;
             return (
               <li key={a.id}>

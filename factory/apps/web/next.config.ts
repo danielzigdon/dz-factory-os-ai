@@ -8,7 +8,7 @@ const securityHeaders = [
 ];
 
 const config: NextConfig = {
-  transpilePackages: ["@yc/domain", "@yc/db"],
+  transpilePackages: ["@yc/domain", "@yc/db", "@yc/integration"],
   serverExternalPackages: ["@prisma/client", "pg"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];

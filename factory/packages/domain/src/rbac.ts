@@ -13,7 +13,7 @@ export type Action = "read" | "create" | "update" | "assign" | "merge" | "link" 
 export type Resource =
   | "leads" | "customers" | "tasks" | "interactions" | "users" | "settings" | "audit" | "delegations"
   | "quotes" | "approvals" | "supplier_prices" | "price_lists" | "margin" | "cost"
-  | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board";
+  | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board" | "integration" | "reports";
 
 export interface Grant { resource: Resource; action: Action; scope: Scope }
 
@@ -45,6 +45,8 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("production", ["read"], "all"),
     ...g("stock", ["read"], "all"),
     ...g("quality", ["read"], "all"),
+    ...g("integration", ["read", "update"], "all"),
+    ...g("reports", ["read"], "all"),
   ],
   sales: [
     ...g("leads", ["read", "create", "update"], "own"),
@@ -74,6 +76,7 @@ export const MATRIX: Record<Role, Grant[]> = {
   finance: [
     ...g("orders", ["read"], "all"), ...g("shipments", ["read"], "all"), ...g("quotes", ["read"], "all"),
     ...g("margin", ["read"], "all"), ...g("cost", ["read"], "all"), ...g("customers", ["read"], "all"),
+    ...g("integration", ["read"], "all"), ...g("reports", ["read"], "all"), ...g("supplier_prices", ["read"], "all"),
   ],
   user_admin: [...g("users", ["read", "invite", "update", "deactivate"], "all"), ...g("audit", ["read"], "all")],
   tv: [...g("tv_board", ["read"], "all")],
