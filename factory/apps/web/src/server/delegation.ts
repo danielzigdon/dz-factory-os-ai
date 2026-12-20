@@ -1,4 +1,5 @@
 import "server-only";
+import { Prisma } from "@yc/db";
 import type { Actor } from "@yc/domain";
 import { audit } from "./audit";
 import { authorize } from "./actor";
@@ -14,6 +15,7 @@ export async function startAbsence(actor: Actor, deputyId: string, endAt: Date |
   if (!deputy || !deputy.active || deputy.role !== "deputy") throw badRequest("INVALID_DEPUTY");
   if (endAt && endAt <= now) throw badRequest("END_IN_PAST");
   if (await db.delegation.findFirst({ where: { managerId: actor.id, endedAt: null } })) throw conflict("ABSENCE_ACTIVE");
+  // A partial unique index allows one active absence per manager, so a concurrent second start fails here.
   return db.$transaction(async (tx) => {
     const d = await tx.delegation.create({ data: { managerId: actor.id, deputyId, manualEnabled: true, startAt: now, endAt } });
     const leads = await tx.lead.findMany({ where: { originalOwnerId: actor.id, actingOwnerId: null, status: { in: OPEN } }, select: { id: true } });
@@ -23,6 +25,9 @@ export async function startAbsence(actor: Actor, deputyId: string, endAt: Date |
     });
     await audit(tx, { actorId: actor.id, entity: "delegations", entityId: d.id, action: "start", after: { deputyId, endAt, leads: leads.length } });
     return { delegationId: d.id, transferred: leads.length };
+  }).catch((e: unknown) => {
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") throw conflict("ABSENCE_ACTIVE");
+    throw e;
   });
 }
 

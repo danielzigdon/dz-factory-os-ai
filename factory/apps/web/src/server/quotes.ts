@@ -232,10 +232,17 @@ export async function getOpportunity(actor: Actor, oppId: string) {
   return redactSensitive(opp, actor.role);
 }
 
+function oppScope(actor: Actor, scope: "own" | "team" | "all"): Prisma.OpportunityWhereInput {
+  if (scope === "all") return {};
+  if (scope === "own") return { ownerId: actor.id };
+  const team = actor.teamId ?? "__none__";
+  return { OR: [{ ownerId: actor.id }, { lead: { originalOwner: { teamId: team } } }, { lead: { actingOwner: { teamId: team } } }] };
+}
+
 export async function listOpportunities(actor: Actor) {
   const scope = grantFor(actor.role, "quotes", "read");
   if (!scope) throw forbidden();
-  const where: Prisma.OpportunityWhereInput = scope === "all" ? {} : scope === "own" ? { ownerId: actor.id } : { OR: [{ ownerId: actor.id }, { lead: { originalOwner: { teamId: actor.teamId ?? "__none__" } } }] };
+  const where = oppScope(actor, scope);
   const rows = await db.opportunity.findMany({
     where, orderBy: { updatedAt: "desc" }, take: 200,
     include: { lead: { select: { companyName: true, contactName: true } }, quotes: { orderBy: { createdAt: "desc" }, take: 1, select: { id: true, status: true } } },
@@ -255,7 +262,8 @@ export async function pendingApprovals(actor: Actor) {
 export async function winRateBySource(actor: Actor) {
   const scope = grantFor(actor.role, "quotes", "read");
   if (!scope) return [];
-  const where: Prisma.OpportunityWhereInput = { stage: { in: ["WON", "LOST"] }, ...(scope === "own" ? { ownerId: actor.id } : {}) };
+  // Same record scope as the opportunity list (review AC2.6: a team-scoped deputy sees only the team's rates).
+  const where: Prisma.OpportunityWhereInput = { stage: { in: ["WON", "LOST"] }, ...oppScope(actor, scope) };
   const rows = await db.opportunity.groupBy({ by: ["source", "stage"], where, _count: { _all: true } });
   const by = new Map<string, { won: number; lost: number }>();
   for (const r of rows) {

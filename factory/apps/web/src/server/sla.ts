@@ -25,6 +25,7 @@ async function pickDeputy(tx: Prisma.TransactionClient, ownerId: string | null, 
   return u?.id ?? null;
 }
 
+class Skip extends Error {}
 type Lead = { id: string; originalOwnerId: string | null; actingOwnerId: string | null; companyName: string | null; contactName: string };
 
 /** One SLA level for one lead. The UNIQUE(lead_id, level, cycle) row makes it fire at most once, even with parallel workers (TC-DEL-07). */
@@ -33,10 +34,16 @@ async function fire(lead: Lead, level: "L1" | "L2", dueAt: Date, now: Date, auto
   const name = lead.companyName || lead.contactName;
   try {
     await db.$transaction(async (tx) => {
+      // TC-DEL-10 (review): lock the lead and re-check it, so handling that lands after the tick read it
+      // either commits first (no alert) or waits for this transaction. A stale alert is never sent.
+      const cur = await tx.$queryRaw<{ handled_at: Date | null; status: string; merged_into_id: string | null }[]>`
+        SELECT handled_at, status, merged_into_id FROM leads WHERE id = ${lead.id}::uuid FOR UPDATE`;
+      const row = cur[0];
+      if (!row || row.handled_at || row.merged_into_id || !OPEN.includes(row.status)) throw new Skip();
       await tx.slaTimer.create({ data: { leadId: lead.id, level, cycle: 1, dueAt, firedAt: now } });
       const managers = await tx.user.findMany({ where: { role: "manager", active: true }, select: { id: true } });
       const deputyId = await pickDeputy(tx, lead.originalOwnerId, now);
-      const to = new Set([...managers.map((m) => m.id), ...(deputyId ? [deputyId] : [])]);
+      let to = new Set([...managers.map((m) => m.id), ...(deputyId ? [deputyId] : [])]);
       let channel = "in_app";
       let body = level === "L1" ? `פנייה ממתינה לטיפול 30 דקות: ${name}` : `פנייה ממתינה לטיפול 60 דקות: ${name}`;
       if (level === "L2") {
@@ -46,7 +53,8 @@ async function fire(lead: Lead, level: "L1" | "L2", dueAt: Date, now: Date, auto
           body = `הפנייה הועברה זמנית לממלא המקום: ${name}`;
           await audit(tx, { actorId: null, entity: "leads", entityId: lead.id, action: "sla_auto_transfer", after: { actingOwnerId: deputyId } });
         } else {
-          channel = "escalation"; // TC-DEL-05: no transfer, escalate on the alternate channel (outbox only here)
+          channel = "escalation"; // TC-DEL-05: no transfer, one escalation on the alternate channel (outbox only here)
+          to = new Set(managers.map((m) => m.id)); // escalation goes up to the manager, not back to the deputy
           body = `הסלמה: פנייה ללא טיפול 60 דקות: ${name}`;
         }
       }
@@ -54,6 +62,7 @@ async function fire(lead: Lead, level: "L1" | "L2", dueAt: Date, now: Date, auto
     });
     return true;
   } catch (e) {
+    if (e instanceof Skip) return false; // handled meanwhile
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return false; // already fired
     throw e;
   }
