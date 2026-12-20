@@ -1,0 +1,27 @@
+// Seeds the e2e database with fixed synthetic rows. Run by global-setup only.
+import { hashPassword } from "better-auth/crypto";
+import { createDb } from "@yc/db";
+import { LEAD, MANAGER, PASSWORD, SALES } from "./fixtures";
+
+const db = createDb();
+
+async function main() {
+  const tables = await db.$queryRawUnsafe<{ tablename: string }[]>("SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'");
+  await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} CASCADE`);
+  const hash = await hashPassword(PASSWORD);
+  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }]) {
+    const user = await db.user.create({ data: { ...u, teamId: "sales", emailVerified: true } });
+    await db.account.create({ data: { userId: user.id, accountId: user.id, providerId: "credential", password: hash } });
+  }
+  await db.customer.create({ data: { legalName: "מבני פלדה אופק (דמו)", businessId: "516123452", phoneNormalized: "+972501000001" } });
+  const mk = (contactName: string, companyName: string, phone: string, at: Date) =>
+    db.lead.create({ data: { source: "website", sourceEventId: `e2e-${companyName}`, contactName, companyName, phoneNormalized: phone, status: "NEW", createdAt: at } });
+  const t = Date.now();
+  await mk("דנה (דמו)", LEAD.plain, "+972501110001", new Date(t - 4_000));
+  const old = await mk("רון (דמו)", LEAD.dupOld, "+972501110002", new Date(t - 3_000));
+  const dup = await mk("רון (דמו)", LEAD.dupNew, "+972501110002", new Date(t - 2_000));
+  await db.leadDuplicate.create({ data: { leadId: dup.id, candidateLeadId: old.id, matchRule: "phone" } });
+  await mk("גל (דמו)", LEAD.search, "+972501110003", new Date(t - 1_000));
+  await db.$disconnect();
+}
+main().catch((e) => { console.error(e); process.exit(1); });

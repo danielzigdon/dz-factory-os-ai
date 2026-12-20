@@ -1,0 +1,86 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { canTransition, grantFor, LEAD_STATUS_LABEL, OPEN_LEAD_STATUSES, type LeadStatus } from "@yc/domain";
+import { requireActor } from "@/lib/session";
+import { assignableUsers, getLead } from "@/server/leads";
+import { HttpError } from "@/server/errors";
+import { fmtDate, MATCH_LABEL, RULE_LABEL, SOURCE_LABEL } from "@/lib/labels";
+import { Card, Pill } from "@/components/ui";
+import { AssignForm, CustomerSearch, DuplicateActions, InteractionForm, StatusButtons } from "../../forms";
+
+export default async function LeadPage({ params }: { params: Promise<{ id: string }> }) {
+  const actor = await requireActor();
+  const { id } = await params;
+  let lead;
+  try {
+    lead = await getLead(actor, id);
+  } catch (e) {
+    if (e instanceof HttpError && (e.status === 403 || e.status === 400)) notFound();
+    throw e;
+  }
+  const users = await assignableUsers(actor);
+  const status = lead.status as LeadStatus;
+  const next = (["CONTACTED", "QUALIFIED", "DISQUALIFIED"] as const).filter((s) => canTransition(status, s));
+  const canUpdate = !!grantFor(actor.role, "leads", "update");
+  return (
+    <div className="space-y-4">
+      <Link href="/leads" className="text-sm underline">חזרה לתיבת הפניות</Link>
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="text-2xl font-bold">{lead.companyName || lead.contactName}</h1>
+        <Pill>{LEAD_STATUS_LABEL[status] ?? status}</Pill>
+        {lead.customerMatch !== "none" && <Pill tone="warn">{MATCH_LABEL[lead.customerMatch]}</Pill>}
+      </div>
+      {status === "MERGED" && lead.mergedIntoId && <Card><Link className="underline" href={`/leads/${lead.mergedIntoId}`}>הפנייה מוזגה. מעבר לפנייה המאוחדת</Link></Card>}
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card className="space-y-2">
+          <h2 className="font-semibold">פרטי הפנייה</h2>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm">
+            <dt className="text-text-secondary">איש קשר</dt><dd>{lead.contactName}</dd>
+            <dt className="text-text-secondary">מקור</dt><dd>{SOURCE_LABEL[lead.source] ?? lead.source}</dd>
+            <dt className="text-text-secondary">טלפון</dt><dd dir="ltr" className="text-end">{lead.phoneNormalized ?? "—"}</dd>
+            <dt className="text-text-secondary">אימייל</dt><dd dir="ltr" className="text-end">{lead.emailNormalized ?? "—"}</dd>
+            <dt className="text-text-secondary">ח.פ.</dt><dd dir="ltr" className="text-end">{lead.businessId ?? lead.businessIdRaw ?? "—"}</dd>
+            <dt className="text-text-secondary">נקלטה</dt><dd>{fmtDate(lead.createdAt)}</dd>
+            <dt className="text-text-secondary">לקוח מקושר</dt><dd>{lead.customer?.legalName ?? "אין"}</dd>
+          </dl>
+          {lead.message && <p className="whitespace-pre-wrap rounded-input bg-surface-raised p-3 text-sm">{lead.message}</p>}
+        </Card>
+        <Card className="space-y-3">
+          <h2 className="font-semibold">שיוך וסטטוס</h2>
+          <p className="text-sm">אחראי/ת: {lead.actingOwner?.name ?? lead.originalOwner?.name ?? "לא משויך"}</p>
+          {users.length > 0 && canTransition(status, "ASSIGNED") && <AssignForm leadId={lead.id} users={users} current={lead.originalOwnerId} />}
+          {canUpdate && next.length > 0 && <StatusButtons leadId={lead.id} allowed={[...next]} />}
+          {canUpdate && !lead.customerId && OPEN_LEAD_STATUSES.includes(status) && (
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">חיפוש לקוח קיים (חובה לפני הסמכה)</h3>
+              <p className="text-xs text-text-secondary">{lead.customerSearchAt ? `חיפוש תועד ב-${fmtDate(lead.customerSearchAt)}` : "טרם בוצע חיפוש."}</p>
+              <CustomerSearch leadId={lead.id} />
+            </div>
+          )}
+        </Card>
+      </div>
+      {lead.duplicates.length > 0 && (
+        <Card className="space-y-3">
+          <h2 className="font-semibold">כפילויות אפשריות ({lead.duplicates.length})</h2>
+          <ul className="space-y-3">
+            {lead.duplicates.map((d) => (
+              <li key={d.id} className="space-y-2 border-t border-border pt-3 first:border-0 first:pt-0">
+                <p className="text-sm">התאמה לפי {RULE_LABEL[d.matchRule] ?? d.matchRule}: {d.candidateLeadId ? <Link className="underline" href={`/leads/${d.candidateLeadId}`}>פנייה קיימת</Link> : "לקוח קיים"}</p>
+                {canUpdate && <DuplicateActions leadId={lead.id} dup={d} />}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      <Card className="space-y-3">
+        <h2 className="font-semibold">תיעוד פעילות</h2>
+        {canUpdate && status !== "MERGED" && <InteractionForm leadId={lead.id} />}
+        {lead.interactions.length === 0 ? <p className="text-sm text-text-secondary">אין תיעוד עדיין.</p> : (
+          <ol className="space-y-2">
+            {lead.interactions.map((i) => <li key={i.id} className="rounded-input bg-surface-raised p-3 text-sm"><span className="text-text-secondary">{fmtDate(i.at)} · {i.channel}</span><p>{i.summary}</p></li>)}
+          </ol>
+        )}
+      </Card>
+    </div>
+  );
+}
