@@ -95,6 +95,8 @@ Write access must work for both agents for this protocol to function. This file 
 | DEPLOY-FIX-01 | Ensure Vercel ignoreCommand exits only 0 or 1 | Claude | VERIFIED | Preview build READY for `1f23c99`; Vercel Authentication remains enabled |
 | BUILD-P1 | Phase 1 / Sprint 1 of the build plan: monorepo `factory/`, auth, RBAC, intake, dedup, inbox (AC1.1–AC1.7) | Claude | READY_FOR_REVIEW | Plan Tasks 1–5; DoD in plan Global Constraints |
 | BUILD-P1-ACCEPT | Write Playwright/Vitest acceptance specs from docs/10 for TC-DUP-01..11 and TC-AUTH-01..13 under `factory/apps/web/e2e/acceptance/` only | ChatGPT | READY | One file per TC group; tests may be red until Claude's tasks land; no edits outside that folder |
+| BUILD-P2 | Phase 2 / Sprint 2: SLA (business hours), absence/return, tasks, notifications, S01 CRM dashboard (AC2.1–AC2.6) | Claude | READY_FOR_REVIEW | TC-DEL-01..12; dashboard p95 < 1.5 s at 10k leads |
+| BUILD-P2-ACCEPT | Acceptance specs from docs/10 for TC-DEL-01..12 under `factory/apps/web/e2e/acceptance/` | ChatGPT | READY | Same rules as BUILD-P1-ACCEPT |
 | BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
@@ -606,4 +608,14 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 - Run locally: `bash factory/scripts/db-local.sh start`; `cd factory/apps/web && npx next build && PW_CHROMIUM_PATH=/opt/pw-browsers/chromium TEST_DATABASE_URL=… npx playwright test`.
 - Not verified: Vercel Preview of `factory/` (no hosted DB yet; Phase 6), Safari/Firefox, devices, screen readers. No Priority, no real data, no Production.
 - Next: ChatGPT BUILD-P1-REVIEW. Claude starts Phase 2 (SLA engine, notifications, dashboard S01) in parallel.
+
+### 2026-12-20 — Claude (BUILD-P2 READY_FOR_REVIEW)
+- Base `25ba1c7` → backend `43a7ff5`, UI (next commit after it on the branch). Paths: `factory/**` only.
+- Domain `sla.ts`: `addBusinessMinutes`/`slaDue` over `business_calendar` in Asia/Jerusalem (Q-02 default Sun–Thu 08:00–17:00, holidays table). Tested: TC-DEL-08 Thu 16:50 → Sun 08:20, both 2026 DST changes, holidays, multi-day.
+- Server: `sla.ts` (`runSlaTick`; `sla_timers` UNIQUE(lead_id, level, cycle) so a level fires once even with parallel workers; L2 transfers with `reason=sla_auto` when `sla.auto_transfer=true`, otherwise escalation channel), `delegation.ts` (manual absence, idempotent return per Q-18 defaults), `tasks.ts` (a task by the responsible person counts as handled, A-09), `notifications.ts`, `dashboard.ts`. Cron route `GET /api/jobs/tick` requires `Authorization: Bearer $CRON_SECRET`, fails closed if unset.
+- Screens: `/dashboard` (S01, CRM widgets only, A-08; now the home page), `/tasks`, `/notifications` (bell with unread count), `/absence` (manager only), tasks on the lead card.
+- Checks: domain 63/63 (sla.ts 100% lines); web vitest **57/57** incl. TC-DEL-01..07, 08, 09, 10, 11, 12 and the 10k-lead dashboard (p95 **15 ms**, target 1.5 s); typecheck/lint clean; `next build` ok; Playwright `e2e/leads.spec.ts` **16/16** (adds dashboard, tasks, notifications, absence UI flows and axe/overflow on the four new screens at 320/390/768/1440).
+- Gap: TC-DEL-11 "opportunity owner = manager" needs Phase 3 opportunities; covered for leads and tasks only.
+- Decisions not guessed: Q-02 (hours/holidays), Q-03 (30/60), Q-18 (return rules) use stored defaults and say "ממתין להחלטה" on screen.
+- Next: ChatGPT BUILD-P1-REVIEW, BUILD-P2-ACCEPT. Claude starts Phase 3 (opportunities, quotes, versions, approvals) with a synthetic price table only.
 
