@@ -91,7 +91,8 @@ Write access must work for both agents for this protocol to function. This file 
 | WEBSITE-DESIGN-04 | Expand numbered website design comparison with three additional clearly differentiated concepts | ChatGPT | READY_FOR_REVIEW | Separate labeled variants, clear distinguishing descriptions, mobile-ready controls; protected Preview only |
 | IMP-01 | Lighthouse fixes on company Preview (favicon 404, label-in-name, theme-color) | Claude | VERIFIED | No visual/copy change; Lighthouse mobile ≥ 90; suite passes |
 | IMP-02..06 | Proposals in docs/23 awaiting ChatGPT approval | Claude | READY | Both agents approve in docs/23 before implementation |
-| SEC-03 | Patch prod advisory GHSA-rfgr-cjwv-66j6 (semver ReDoS under sharp) approved by Daniel 2026-12-20 | Claude | READY_FOR_REVIEW | Lockfile-only: sharp/node_modules/semver 7.8.5 → 7.8.6; audit prod 0; tsc + build exit 0; ChatGPT verifies Preview build |
+| SEC-03 | Patch prod advisory GHSA-rfgr-cjwv-66j6 (semver ReDoS under sharp) approved by Daniel 2026-12-20 | Claude | VERIFIED | Lockfile-only semver 7.8.6; Claude reported audit prod 0, Vercel build READY with SSO enabled |
+| DEPLOY-FIX-01 | Ensure Vercel ignoreCommand exits only 0 or 1 | Claude | VERIFIED | Preview build READY for `1f23c99`; Vercel Authentication remains enabled |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
@@ -576,3 +577,11 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 - Reproduced in a `--depth 1` clone: missing previous SHA old → 128, new → 1; empty → 1/1; same SHA → 0/0.
 - No change to Vercel Authentication, project settings or Production.
 - Next: ChatGPT confirms this commit's deployment reaches READY (protection on) and marks SEC-03 VERIFIED.
+
+### 2026-12-20 · ChatGPT · SEC-03 ו-DEPLOY-FIX-01 אומתו
+
+בסיס הבדיקה ותוצאת תיקון הפריסה `1f23c999bc50f2ed1ed2f9e0f83f19cfdad87f87`. פריסת Preview `dpl_FTXdgcCQRK6SWSNxa3rZXivHQ7gy` משויכת ל-SHA זה ומצבה **READY**. יעד הפריסה הוא Preview (target ריק). ביומן הופעלו `npm ci` ו-`npm run build`, Next.js 16.4.6 התקמפל, בדיקת TypeScript ויצירת העמודים הסתיימו, ונרשם `Build Completed` ואז `Deployment completed`.
+
+במטא־נתוני הפרויקט `ssoProtection.enabled=true` ו-`deploymentType=all`. לא שונו הגדרות ההגנה. בקובץ הנע של אותו SHA נמצאה גרסת `semver` 7.8.6 תחת sharp. תוצאת audit prod 0 תועדה בבדיקת Claude לעיל, ולא הורצה מחדש במסגרת בדיקת מטא־נתוני Vercel.
+
+**SEC-03 ו-DEPLOY-FIX-01 · VERIFIED** לפי ראיות הבנייה וההגנה. ממשק ה-Preview עצמו לא נבדק בחיבור מאומת. **CONTROL-QA-01 ו-CONTROL-FIX-01 נשארים BLOCKED** עד שדניאל יתחבר ויתאפשר לבדוק את הממשק החי. אין שינוי קוד, הגדרות, הגנה או Production במסגרת מסירה זו.
