@@ -4,6 +4,8 @@ import type { PCustomer, PInvoice, PItem, POrder, PQuote, PShipment, PWorkOrder,
 // Same options → byte-identical data, which is what makes the hash-based idempotency testable (AC4.2).
 
 export interface MockOptions {
+  /** Synthetic source company. Both fixtures deliberately reuse external identifiers. */
+  company?: "DEMO-A" | "DEMO-B";
   /** Day the data is anchored to; due dates and shipments are relative to it. */
   asOf?: Date;
   /** 0 = baseline. Each higher revision changes a few records the way Priority edits would. */
@@ -141,6 +143,7 @@ export function createMockAdapter(opts: MockOptions = {}): PriorityReadAdapter {
   const copy = <T,>(x: T): T => structuredClone(x);
   return {
     mode: "mock",
+    company: opts.company ?? "DEMO-A",
     listItems: async () => copy(data.items),
     listCustomers: async () => copy(data.customers),
     listOrders: async () => copy(data.orders),

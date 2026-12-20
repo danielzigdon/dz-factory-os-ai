@@ -180,3 +180,29 @@ describe("AC4.7 link verification", () => {
     await expect(db.quote.update({ where: { id: q.id }, data: { status: "SYNCED" } })).rejects.toThrow(/quotes_synced_requires_link/);
   });
 });
+
+describe("integration worker lease", () => {
+  it("prevents a second worker from running during a source read", async () => {
+    const adapter = createMockAdapter({ asOf });
+    let release!: () => void, entered!: () => void;
+    const ready = new Promise<void>((r) => { entered = r; });
+    const gate = new Promise<void>((r) => { release = r; });
+    const slow = { ...adapter, async listItems() { entered(); await gate; return adapter.listItems(); } };
+    const first = runSync(db, slow, { trigger: "manual", now: asOf });
+    await ready;
+    try {
+      await expect(runSync(db, adapter, { trigger: "manual", now: asOf })).rejects.toThrow("SYNC_BUSY");
+    } finally { release(); await first; }
+    expect(await db.syncRun.count()).toBe(1);
+  });
+});
+
+// The configured mirror has one company. Identical identifiers from a different
+// synthetic company must never be merged into it.
+it("rejects a different company before writing any mirror records", async () => {
+  const a = createMockAdapter({ asOf, company: "DEMO-A" });
+  const b = createMockAdapter({ asOf, company: "DEMO-B" });
+  expect((await a.listOrders())[0]!.orderId).toBe((await b.listOrders())[0]!.orderId);
+  await expect(runSync(db, b, { trigger: "manual", now: asOf })).rejects.toThrow("DEMO-A");
+  expect(await db.order.count()).toBe(0);
+});

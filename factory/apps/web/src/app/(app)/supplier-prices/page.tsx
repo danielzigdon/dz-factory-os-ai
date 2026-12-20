@@ -2,39 +2,49 @@ import { notFound } from "next/navigation";
 import { grantFor } from "@yc/domain";
 import { requireActor } from "@/lib/session";
 import { listSupplierPrices } from "@/server/suppliers";
-import { fmtDay, fmtMoney } from "@/lib/labels";
-import { Card, Pill } from "@/components/ui";
+import { fmtDay } from "@/lib/labels";
+import { Card, Pill, btnGhost, input } from "@/components/ui";
 import { PriceForm } from "../ops/forms";
 
-/** S09 supplier powder prices: cost per kg, MOQ, validity, lead time and comparison by SKU. */
-export default async function SupplierPricesPage() {
+const money = (minor: number, currency: string) => new Intl.NumberFormat("he-IL", { style: "currency", currency }).format(minor / 100);
+export default async function SupplierPricesPage({ searchParams }: { searchParams: Promise<{ kg?: string }> }) {
   const actor = await requireActor();
   if (!grantFor(actor.role, "supplier_prices", "read")) notFound();
-  const groups = await listSupplierPrices(actor);
-  return (
-    <div className="space-y-4">
-      <h1 className="text-2xl font-bold">מחירוני ספקים</h1>
-      <p className="text-xs text-text-secondary">מחירים לצורכי הדגמה בלבד. המחיר הזול ביותר בתוקף לכל מק״ט מסומן.</p>
-      {grantFor(actor.role, "supplier_prices", "write") && (
-        <Card className="space-y-2"><h2 className="font-semibold">הוספת מחיר</h2><PriceForm /></Card>
-      )}
-      {groups.length === 0 ? <Card><p className="text-sm text-text-secondary">אין מחירים עדיין.</p></Card> : groups.map((g) => (
-        <Card key={g.sku} className="space-y-2">
-          <h2 className="font-semibold"><span dir="ltr">{g.sku}</span>{g.description ? ` · ${g.description}` : ""}</h2>
-          <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`הצעות ספקים ל-${g.sku}`}>
-            <table className="w-full min-w-[34rem] text-sm">
-              <thead><tr className="text-text-secondary"><th scope="col" className="p-2 text-start">ספק</th><th scope="col" className="p-2 text-start">לק״ג</th><th scope="col" className="p-2 text-start">מינימום</th><th scope="col" className="p-2 text-start">אספקה</th><th scope="col" className="p-2 text-start">תוקף</th><th scope="col" className="p-2 text-start"><span className="sr-only">סימון</span></th></tr></thead>
-              <tbody>{g.offers.map((o) => (
-                <tr key={o.id} className={`border-t border-border ${o.valid ? "" : "text-text-secondary"}`}>
-                  <td className="p-2">{o.supplier.name}</td><td className="p-2">{fmtMoney(o.priceKg)}</td><td className="p-2">{o.moqKg} ק״ג</td><td className="p-2">{o.leadTimeDays} ימים</td>
-                  <td className="p-2">{fmtDay(o.validFrom)}–{o.validTo ? fmtDay(o.validTo) : "פתוח"}</td>
-                  <td className="p-2">{o.id === g.bestId ? <Pill tone="ok">הזול בתוקף</Pill> : !o.valid ? <Pill>לא בתוקף</Pill> : null}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </Card>
-      ))}
-    </div>
-  );
+  const requested = Number((await searchParams).kg ?? 100);
+  const kg = Number.isSafeInteger(requested) && requested >= 1 && requested <= 100000 ? requested : 100;
+  const groups = await listSupplierPrices(actor, new Date(), kg);
+  return <div className="space-y-4">
+    <h1 className="text-2xl font-bold">מחירוני ספקים</h1>
+    <p className="text-sm text-text-secondary">השוואה סינתטית לפי כמות, הובלה ומע״מ. כל מטבע מושווה בנפרד. הצעה חסרת אסמכתה או תנאים נשארת ללא דירוג.</p>
+    <form action="/supplier-prices" className="flex flex-wrap items-end gap-2">
+      <label className="block text-sm">כמות להשוואה בק״ג<input name="kg" type="number" min="1" max="100000" defaultValue={kg} className={input} required /></label>
+      <button className={btnGhost}>עדכון השוואה</button>
+    </form>
+    {grantFor(actor.role, "supplier_prices", "write") && <Card className="space-y-2"><h2 className="font-semibold">הוספת מחיר</h2><PriceForm /></Card>}
+    {groups.length === 0 && <Card><p>אין מחירים עדיין.</p></Card>}
+    {groups.map((g) => <Card key={g.sku} className="space-y-2">
+      <h2 className="font-semibold"><span dir="ltr">{g.sku}</span>{g.description ? ` · ${g.description}` : ""}</h2>
+      <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`הצעות ספקים ל-${g.sku}`}>
+        <table className="w-full min-w-[48rem] text-sm">
+          <thead><tr className="text-text-secondary">{["ספק וגרסה", "מחיר", "מינימום", "אספקה", "תוקף", "עלות לפני מע״מ", "תנאים"].map((x) => <th key={x} scope="col" className="p-2 text-start">{x}</th>)}</tr></thead>
+          <tbody>{g.offers.map((o) => <tr key={o.id} className="border-t border-border">
+            <td className="p-2">{o.supplier.name} · v{o.version}</td>
+            <td className="p-2">{money(o.pricePerUnit ?? o.priceKg, o.currency)} / {o.unitGrams / 1000} ק״ג</td>
+            <td className="p-2">{o.moqKg} ק״ג</td><td className="p-2">{o.leadTimeDays} ימים</td>
+            <td className="p-2">{fmtDay(o.validFrom)}–{o.validTo ? fmtDay(o.validTo) : "פתוח"}</td>
+            <td className="p-2">{o.landed === null ? "לא ניתן להשוות" : money(o.landed, o.currency)}
+              {g.bestIds.includes(o.id) && <div><Pill tone="ok">הזול בתוקף</Pill></div>}</td>
+            <td className="p-2">{!o.valid && <Pill>לא בתוקף</Pill>}
+              <details><summary className="cursor-pointer">פרטי הצעה</summary>
+                <p>מקור {o.sourceRef ?? "לא אומת"}</p><p>הובלה {o.freightMinor === null ? "לא אומת" : money(o.freightMinor, o.currency)}</p>
+                <p>מע״מ {o.taxIncluded === null ? "לא אומת" : o.taxIncluded ? "כלול" : "לא כלול"} · {o.taxRateBps === null ? "לא אומת" : o.taxRateBps / 100 + "%"}</p>
+                <p>תשלום {o.paymentTerms ?? "לא אומת"} · תעודה {o.certificateRef ?? "לא אומת"}</p>
+                <p>זמינות {o.availableGrams === null ? "לא אומת" : o.availableGrams / 1000 + " ק״ג"}</p>
+              </details>
+            </td>
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </Card>)}
+  </div>;
 }

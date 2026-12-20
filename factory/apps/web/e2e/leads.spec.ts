@@ -257,7 +257,11 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await page.goto("/supplier-prices");
     await page.getByLabel("ספק", { exact: true }).fill("אבקות הצפון (דמו)");
     await page.getByLabel("מק״ט אבקה").fill("pe-7016-mat");
-    await page.getByLabel("מחיר לק״ג ₪").fill("31.50");
+    await page.getByLabel("מחיר ליחידת תמחור").fill("31.50");
+    await page.getByLabel("הובלה להזמנה במטבע ההצעה").fill("0");
+    await page.getByRole("combobox", { name: "מע״מ", exact: true }).selectOption("excluded");
+    await page.getByLabel("שיעור מע״מ באחוזים").fill("18");
+    await page.getByLabel("אסמכתת מחיר").fill("DEMO-PRICE");
     await page.getByLabel("מינימום הזמנה ק״ג").fill("100");
     await page.getByLabel("זמן אספקה (ימים)").fill("14");
     await page.getByLabel("בתוקף מ-").fill("2026-12-01");

@@ -41,10 +41,18 @@ export function PriceForm() {
       <label className="text-sm">ספק<input name="supplierName" required maxLength={80} className={input} /></label>
       <label className="text-sm">מק״ט אבקה<input name="powderSku" required maxLength={40} dir="ltr" className={input} /></label>
       <label className="text-sm md:col-span-2">תיאור<input name="description" maxLength={120} className={input} /></label>
-      <label className="text-sm">מחיר לק״ג ₪<input name="priceKg" type="number" min={0.01} step="0.01" required inputMode="decimal" className={input} /></label>
+      <label className="text-sm">מחיר ליחידת תמחור<input name="pricePerUnit" type="number" min={0.01} step="0.01" required inputMode="decimal" className={input} /></label>
       <label className="text-sm">מינימום הזמנה ק״ג<input name="moqKg" type="number" min={0} step={1} required inputMode="numeric" className={input} /></label>
       <label className="text-sm">זמן אספקה (ימים)<input name="leadTimeDays" type="number" min={0} step={1} required inputMode="numeric" className={input} /></label>
-      <span />
+      <label className="text-sm">יחידת תמחור<select name="unitGrams" className={input} defaultValue="1000"><option value="1000">ק״ג</option><option value="20000">שק 20 ק״ג</option><option value="25000">שק 25 ק״ג</option></select></label>
+      <label className="text-sm">מטבע<select name="currency" className={input}><option>ILS</option><option>USD</option><option>EUR</option></select></label>
+      <label className="text-sm">הובלה להזמנה במטבע ההצעה<input name="freight" type="number" min="0" step="0.01" required className={input} /></label>
+      <label className="text-sm">מע״מ<select name="tax" required defaultValue="" className={input}><option value="" disabled>בחירה</option><option value="included">כלול</option><option value="excluded">לא כלול</option></select></label>
+      <label className="text-sm">שיעור מע״מ באחוזים<input name="taxRate" type="number" min="0" max="100" step="0.01" required className={input} /></label>
+      <label className="text-sm">אסמכתת מחיר<input name="sourceRef" required minLength={3} maxLength={120} className={input} /></label>
+      <label className="text-sm">תנאי תשלום<input name="paymentTerms" maxLength={120} className={input} /></label>
+      <label className="text-sm">אסמכתת תעודה<input name="certificateRef" maxLength={120} className={input} /></label>
+      <label className="text-sm">זמינות בק״ג אם אומתה<input name="availableKg" type="number" min="0" step="0.001" className={input} /></label>
       <label className="text-sm">בתוקף מ-<input name="validFrom" type="date" required className={input} /></label>
       <label className="text-sm">בתוקף עד (לא חובה)<input name="validTo" type="date" className={input} /></label>
       <div className="flex items-end gap-2 md:col-span-2">

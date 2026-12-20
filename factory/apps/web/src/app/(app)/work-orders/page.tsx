@@ -26,14 +26,14 @@ export default async function WorkOrdersPage({ searchParams }: { searchParams: P
         <div className="relative overflow-x-auto rounded-card border border-border bg-surface" tabIndex={0} role="region" aria-label="רשימת פקודות עבודה">
           <table className="w-full min-w-[46rem] text-sm">
             <thead><tr className="text-text-secondary">
-              <th scope="col" className="p-2 text-start">פקודה</th><th scope="col" className="p-2 text-start">הזמנה / לקוח</th><th scope="col" className="p-2 text-start">פריט</th><th scope="col" className="p-2 text-start">גוון</th>
+              <th scope="col" className="p-2 text-start">פקודה</th><th scope="col" className="p-2 text-start">הזמנה</th><th scope="col" className="p-2 text-start">פריט</th><th scope="col" className="p-2 text-start">גוון</th>
               <th scope="col" className="p-2 text-start">תחנה</th><th scope="col" className="p-2 text-start">יוצר / מתוכנן</th><th scope="col" className="p-2 text-start">סטטוס</th><th scope="col" className="p-2 text-start">תכנון</th>
             </tr></thead>
             <tbody>
               {rows.map((w) => (
                 <tr key={w.id} className="border-t border-border">
                   <td className="p-2">{w.priorityWoId}</td>
-                  <td className="p-2">{w.order ? <Link className="underline" href={`/orders/${w.order.id}`}>{w.order.priorityOrderId}</Link> : "—"} {w.order?.customer?.legalName ?? ""}</td>
+                  <td className="p-2">{w.order ? <Link className="underline" href={`/orders/${w.order.id}`}>{w.order.priorityOrderId}</Link> : "—"}</td>
                   <td className="p-2">{w.item?.description ?? "—"}</td><td className="p-2" dir="ltr">{w.ral ?? "—"}</td><td className="p-2">{w.station ?? "—"}</td>
                   <td className="p-2">{w.producedQty}/{w.plannedQty}</td><td className="p-2">{w.status}</td><td className="p-2">{fmtDay(w.plannedStart)}–{fmtDay(w.plannedEnd)}</td>
                 </tr>

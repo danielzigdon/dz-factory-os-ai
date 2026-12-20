@@ -549,6 +549,7 @@ model Order {
   workOrders      WorkOrder[]
   shipments       Shipment[]
   invoices        Invoice[]
+  costSheets      CostSheet[]
 
   @@index([customerId])
   @@index([dueAt])
@@ -666,7 +667,18 @@ model SupplierPrice {
   supplierId   String    @map("supplier_id") @db.Uuid
   powderSku    String    @map("powder_sku")
   description  String?
-  priceKg      Int       @map("price_kg") // agorot per kg
+  priceKg      Int       @map("price_kg") // normalized minor units per kg
+  pricePerUnit Int?      @map("price_per_unit")
+  unitGrams    Int       @default(1000) @map("unit_grams")
+  currency     String    @default("ILS")
+  freightMinor Int?      @map("freight_minor")
+  taxIncluded  Boolean?  @map("tax_included")
+  taxRateBps   Int?      @map("tax_rate_bps")
+  sourceRef    String?   @map("source_ref")
+  paymentTerms String?   @map("payment_terms")
+  certificateRef String? @map("certificate_ref")
+  availableGrams Int?    @map("available_grams")
+  version      Int       @default(1)
   moqKg        Int       @map("moq_kg")
   leadTimeDays Int       @map("lead_time_days")
   validFrom    DateTime  @map("valid_from") @db.Timestamptz
@@ -675,6 +687,214 @@ model SupplierPrice {
   createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz
   supplier     Supplier  @relation(fields: [supplierId], references: [id])
 
+  @@unique([supplierId, powderSku, version])
   @@index([powderSku])
   @@map("supplier_prices")
+}
+
+// Floor records are local observations. They never modify the Priority mirror.
+// Quantities of powder are integer grams. Physical part quantities are integer pieces.
+model FloorDocument {
+  id         String @id @default(uuid()) @db.Uuid
+  source     String
+  company    String
+  kind       String
+  direction  String
+  externalNo String @map("external_no")
+  version    Int
+  versions   FloorDocumentVersion[]
+  units      FloorUnit[]
+  @@unique([source, company, kind, direction, externalNo])
+  @@map("floor_documents")
+}
+
+model FloorDocumentVersion {
+  id         String @id @default(uuid()) @db.Uuid
+  documentId String @map("document_id") @db.Uuid
+  version    Int
+  lines      Json
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  document   FloorDocument @relation(fields: [documentId], references: [id])
+  @@unique([documentId, version])
+  @@map("floor_document_versions")
+}
+
+model FloorUnit {
+  id            String @id @default(uuid()) @db.Uuid
+  label         String @unique
+  documentId    String @map("document_id") @db.Uuid
+  sourceVersion Int @map("source_version")
+  lineNo        Int @map("line_no")
+  sku           String
+  quantity      Int
+  state         String @default("PENDING")
+  station       String @default("RECEIVING")
+  revision      Int @default(1)
+  ownerId       String? @map("owner_id") @db.Uuid
+  parentId      String? @map("parent_id") @db.Uuid
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
+  document      FloorDocument @relation(fields: [documentId], references: [id])
+  parent        FloorUnit? @relation("UnitSplit", fields: [parentId], references: [id])
+  children      FloorUnit[] @relation("UnitSplit")
+  events        FloorEvent[]
+  assignments   CarrierAssignment[]
+  photos        FloorPhoto[]
+  @@index([documentId, lineNo])
+  @@map("floor_units")
+}
+
+model CarrierAssignment {
+  id        String @id @default(uuid()) @db.Uuid
+  carrier   String
+  unitId    String @map("unit_id") @db.Uuid
+  startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz
+  unit      FloorUnit @relation(fields: [unitId], references: [id])
+  photos    FloorPhoto[]
+  @@index([carrier])
+  @@map("carrier_assignments")
+}
+
+model FloorEvent {
+  id           String @id @default(uuid()) @db.Uuid
+  requestId    String @unique @map("request_id")
+  payloadHash  String @map("payload_hash")
+  actorId      String @map("actor_id") @db.Uuid
+  unitId       String @map("unit_id") @db.Uuid
+  action       String
+  result       Json
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  unit         FloorUnit @relation(fields: [unitId], references: [id])
+  @@index([unitId, createdAt])
+  @@map("floor_events")
+}
+
+model FloorPhoto {
+  id           String @id @default(uuid()) @db.Uuid
+  unitId       String @map("unit_id") @db.Uuid
+  assignmentId String? @map("assignment_id") @db.Uuid
+  actorId      String @map("actor_id") @db.Uuid
+  bytes        Bytes
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  unit         FloorUnit @relation(fields: [unitId], references: [id])
+  assignment   CarrierAssignment? @relation(fields: [assignmentId], references: [id])
+  @@map("floor_photos")
+}
+
+model PowderReceipt {
+  id             String @id @default(uuid()) @db.Uuid
+  source         String
+  company        String
+  documentNo     String @map("document_no")
+  lineNo         Int @map("line_no")
+  payloadHash    String @map("payload_hash")
+  sku            String
+  lot            String
+  site           String
+  location       String
+  expectedRal    String @map("expected_ral")
+  expectedFinish String @map("expected_finish")
+  expectedGrams  Int @map("expected_grams")
+  mailAt         DateTime? @map("mail_at") @db.Timestamptz
+  deliveryAt     DateTime? @map("delivery_at") @db.Timestamptz
+  physicalAt     DateTime? @map("physical_at") @db.Timestamptz
+  recordedAt     DateTime? @map("recorded_at") @db.Timestamptz
+  balanceAt      DateTime? @map("balance_at") @db.Timestamptz
+  status         String @default("PENDING")
+  observation    Json?
+  evidenceRef    String? @map("evidence_ref")
+  reviewedById   String? @map("reviewed_by_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@unique([source, company, documentNo, lineNo])
+  @@map("powder_receipts")
+}
+
+model PowderLot {
+  id             String @id @default(uuid()) @db.Uuid
+  source         String
+  company        String
+  site           String
+  sku            String
+  lot            String
+  location       String
+  ral            String
+  finish         String
+  availableGrams Int @default(0) @map("available_grams")
+  reservedGrams  Int @default(0) @map("reserved_grams")
+  heldGrams      Int @default(0) @map("held_grams")
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+  movements      PowderMovement[]
+  @@unique([source, company, site, sku, lot, location])
+  @@map("powder_lots")
+}
+
+model PowderMovement {
+  id          String @id @default(uuid()) @db.Uuid
+  requestId   String @unique @map("request_id")
+  payloadHash String @map("payload_hash")
+  lotId       String @map("lot_id") @db.Uuid
+  actorId     String @map("actor_id") @db.Uuid
+  action      String
+  grams       Int
+  reason      String
+  receiptId   String? @unique @map("receipt_id") @db.Uuid
+  unitId      String? @map("unit_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  lot         PowderLot @relation(fields: [lotId], references: [id])
+  @@index([lotId, createdAt])
+  @@map("powder_movements")
+}
+
+model PowderAdjustment {
+  id          String @id @default(uuid()) @db.Uuid
+  lotId       String @map("lot_id") @db.Uuid
+  requestedBy String @map("requested_by") @db.Uuid
+  approvedBy  String? @map("approved_by") @db.Uuid
+  expectedGrams Int @map("expected_grams")
+  countedGrams Int @map("counted_grams")
+  reason      String
+  status      String @default("PENDING")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@index([lotId, status])
+  @@map("powder_adjustments")
+}
+
+model PowderAllocation {
+  id            String @id @default(uuid()) @db.Uuid
+  lotId         String @map("lot_id") @db.Uuid
+  unitId        String @map("unit_id") @db.Uuid
+  reservedGrams Int @default(0) @map("reserved_grams")
+  issuedGrams   Int @default(0) @map("issued_grams")
+  @@unique([lotId, unitId])
+  @@map("powder_allocations")
+}
+
+model AssistantRun {
+  id          String @id @default(uuid()) @db.Uuid
+  cacheKey    String @unique @map("cache_key")
+  actorId     String @map("actor_id") @db.Uuid
+  intent      String
+  sourceHash  String @map("source_hash")
+  response    Json
+  durationMs  Int @map("duration_ms")
+  costUnits   Int @default(0) @map("cost_units")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  @@map("assistant_runs")
+}
+
+model CostSheet {
+  id          String @id @default(uuid()) @db.Uuid
+  orderId     String @map("order_id") @db.Uuid
+  version     Int
+  entries     Json
+  sourceHash  String @map("source_hash")
+  total       Int
+  status      String @default("REVIEW")
+  createdById String @map("created_by_id") @db.Uuid
+  approvedById String? @map("approved_by_id") @db.Uuid
+  approvedAt  DateTime? @map("approved_at") @db.Timestamptz
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+  order       Order @relation(fields: [orderId], references: [id])
+  @@unique([orderId, version])
+  @@map("cost_sheets")
 }

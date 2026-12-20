@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { requireActor } from "@/lib/session";
 import { getDashboard } from "@/server/dashboard";
 import { pendingApprovals, winRateBySource } from "@/server/quotes";
@@ -22,6 +23,12 @@ function Stat({ label, value, href, tone }: { label: string; value: number; href
 /** S01, CRM widgets only (A-08). */
 export default async function DashboardPage() {
   const actor = await requireActor();
+  if (!grantFor(actor.role, "leads", "read")) {
+    if (grantFor(actor.role, "production", "read") || grantFor(actor.role, "stock", "read") || grantFor(actor.role, "quality", "read")) redirect("/floor");
+    if (grantFor(actor.role, "orders", "read")) redirect("/orders");
+    if (grantFor(actor.role, "users", "read")) redirect("/users");
+    redirect("/login");
+  }
   const d = await getDashboard(actor);
   const max = Math.max(1, ...d.bySource.map((x) => x.count));
   const [win, approvals] = await Promise.all([winRateBySource(actor), pendingApprovals(actor)]);

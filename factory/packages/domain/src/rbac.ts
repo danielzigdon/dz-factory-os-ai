@@ -13,7 +13,7 @@ export type Action = "read" | "create" | "update" | "assign" | "merge" | "link" 
 export type Resource =
   | "leads" | "customers" | "tasks" | "interactions" | "users" | "settings" | "audit" | "delegations"
   | "quotes" | "approvals" | "supplier_prices" | "price_lists" | "margin" | "cost"
-  | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board" | "integration" | "reports";
+  | "assistant" | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board" | "integration" | "reports";
 
 export interface Grant { resource: Resource; action: Action; scope: Scope }
 
@@ -27,7 +27,7 @@ const CRM_FULL: Grant[] = [
 ];
 
 export const MATRIX: Record<Role, Grant[]> = {
-  manager: [
+  manager: [ ...g("assistant", ["read"], "own"),
     ...CRM_FULL,
     ...g("users", ["read", "invite", "update", "deactivate"], "all"),
     ...g("settings", ["read", "write"], "all"),
@@ -38,7 +38,7 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("supplier_prices", ["read", "write"], "all"),
     ...g("price_lists", ["read", "write"], "all"),
     ...g("margin", ["read"], "all"),
-    ...g("cost", ["read"], "all"),
+    ...g("cost", ["read", "approve"], "all"),
     ...g("orders", ["read"], "all"),
     ...g("work_orders", ["read"], "all"),
     ...g("shipments", ["read"], "all"),
@@ -48,7 +48,7 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("integration", ["read", "update"], "all"),
     ...g("reports", ["read"], "all"),
   ],
-  sales: [
+  sales: [ ...g("assistant", ["read"], "own"),
     ...g("leads", ["read", "create", "update"], "own"),
     ...g("customers", ["read", "create", "update"], "all"),
     ...g("tasks", ["read", "create", "update"], "own"),
@@ -57,25 +57,25 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("orders", ["read"], "all"),
   ],
   // A-07: team scope for leads/tasks; no prices, margin, cost, approvals, users or settings.
-  deputy: [
+  deputy: [ ...g("assistant", ["read"], "own"),
     ...g("leads", ["read", "assign", "update"], "team"),
     ...g("tasks", ["read", "create", "update"], "team"),
     ...g("customers", ["read"], "all"),
     ...g("interactions", ["read", "create"], "team"),
     ...g("quotes", ["read"], "team"),
   ],
-  production_lead: [
+  production_lead: [ ...g("assistant", ["read"], "own"),
     ...g("work_orders", ["read"], "all"),
     ...g("production", ["read", "update"], "all"),
     ...g("quality", ["read"], "all"),
     ...g("stock", ["read"], "all"),
   ],
-  operator: [...g("work_orders", ["read"], "all"), ...g("production", ["read", "update"], "own")],
-  warehouse: [...g("stock", ["read", "update"], "all"), ...g("shipments", ["read", "update"], "all"), ...g("orders", ["read"], "all")],
-  quality: [...g("quality", ["read", "update", "approve"], "all"), ...g("production", ["read"], "all"), ...g("work_orders", ["read"], "all")],
-  finance: [
+  operator: [ ...g("assistant", ["read"], "own"),...g("work_orders", ["read"], "all"), ...g("production", ["read", "update"], "own")],
+  warehouse: [ ...g("assistant", ["read"], "own"),...g("stock", ["read", "update"], "all"), ...g("shipments", ["read", "update"], "all"), ...g("orders", ["read"], "all")],
+  quality: [ ...g("assistant", ["read"], "own"),...g("stock", ["read"], "all"), ...g("quality", ["read", "update", "approve"], "all"), ...g("production", ["read"], "all"), ...g("work_orders", ["read"], "all")],
+  finance: [ ...g("assistant", ["read"], "own"),
     ...g("orders", ["read"], "all"), ...g("shipments", ["read"], "all"), ...g("quotes", ["read"], "all"),
-    ...g("margin", ["read"], "all"), ...g("cost", ["read"], "all"), ...g("customers", ["read"], "all"),
+    ...g("margin", ["read"], "all"), ...g("cost", ["read", "write"], "all"), ...g("customers", ["read"], "all"),
     ...g("integration", ["read"], "all"), ...g("reports", ["read"], "all"), ...g("supplier_prices", ["read"], "all"),
   ],
   user_admin: [...g("users", ["read", "invite", "update", "deactivate"], "all"), ...g("audit", ["read"], "all")],

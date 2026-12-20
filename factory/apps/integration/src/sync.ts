@@ -24,8 +24,28 @@ const d = (s: string | null) => (s ? new Date(s) : null);
 
 export interface SyncOptions { trigger: "schedule" | "manual" | "retry"; actorId?: string | null; now?: Date; /** a run row already requested from S12 */ runId?: string }
 
+export class SyncBusyError extends Error {
+  constructor() { super("SYNC_BUSY"); }
+}
+/** Hold a transaction-scoped lease while the mock worker runs. A crashed connection releases it. */
 export async function runSync(db: PrismaClient, adapter: PriorityReadAdapter, opts: SyncOptions) {
   if (adapter.mode !== "mock") throw new Error("Only the mock Priority adapter is approved");
+  if (adapter.company !== "DEMO-A") throw new Error("Only synthetic company DEMO-A is configured");
+  return db.$transaction(async (lease) => {
+    const rows = await lease.$queryRaw<{ locked: boolean }[]>`SELECT pg_try_advisory_xact_lock(hashtextextended('yc:integration:sync', 0)) AS locked`;
+    if (!rows[0]?.locked) throw new SyncBusyError();
+    if (opts.runId) {
+      const requested = await db.syncRun.findUnique({ where: { id: opts.runId } });
+      if (requested?.status !== "requested") throw new SyncBusyError();
+    }
+    await db.syncRun.updateMany({ where: { status: "running" }, data: { status: "failed", finishedAt: new Date(), stats: { error: "Worker interrupted" } } });
+    return runSyncWithLease(db, adapter, opts);
+  }, { timeout: 300_000, maxWait: 10_000 });
+}
+
+async function runSyncWithLease(db: PrismaClient, adapter: PriorityReadAdapter, opts: SyncOptions) {
+  if (adapter.mode !== "mock") throw new Error("Only the mock Priority adapter is approved");
+  if (adapter.company !== "DEMO-A") throw new Error("Only synthetic company DEMO-A is configured");
   const now = opts.now ?? new Date();
   const run = opts.runId
     ? await db.syncRun.update({ where: { id: opts.runId }, data: { status: "running", startedAt: now } })

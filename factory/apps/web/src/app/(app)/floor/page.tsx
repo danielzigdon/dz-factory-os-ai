@@ -1,0 +1,66 @@
+import Link from "next/link";
+import { randomUUID } from "node:crypto";
+import { notFound } from "next/navigation";
+import { grantFor } from "@yc/domain";
+import { requireActor } from "@/lib/session";
+import { listFloor, resolveFloor, type FloorLine } from "@/server/floor";
+import { HttpError } from "@/server/errors";
+import { Card, Pill, input } from "@/components/ui";
+import { loadExerciseAction, receiveUnitAction } from "../floor-actions";
+import { MutationForm } from "../floor-form";
+import { Scanner } from "./scanner";
+
+export default async function FloorPage({ searchParams }: { searchParams: Promise<{ code?: string }> }) {
+  const actor = await requireActor();
+  const can = (r: "production" | "stock" | "quality", a: "read" | "update") => !!grantFor(actor.role, r, a);
+  if (!can("production", "read") && !can("stock", "read") && !can("quality", "read")) notFound();
+  const { docs, units, operators } = await listFloor(actor);
+  const { code } = await searchParams;
+  let found: Awaited<ReturnType<typeof resolveFloor>> | null = null, error = "";
+  if (code) {
+    try { found = await resolveFloor(actor, code); }
+    catch (e) { if (e instanceof HttpError) error = e.code; else throw e; }
+  }
+  const showReceive = grantFor(actor.role, "production", "update") === "all";
+  const selectedDocs = found?.docs ?? [];
+  return <div className="space-y-4">
+    <h1 className="text-2xl font-bold">עמדת סריקה</h1>
+    <p className="text-sm text-text-secondary">הסריקה מזהה בלבד. כל דיווח דורש בחירה ואישור של השרת. הנתונים סינתטיים.</p>
+    <Card><Scanner /></Card>
+    {error && <p role="alert" className="text-danger">הקוד אינו מזוהה או שאינו זמין בהרשאה זו.</p>}
+    {found && <Card className="space-y-2">
+      <h2 className="font-semibold">תוצאות זיהוי</h2>
+      {found.unit && <Link className="block underline" href={`/floor/unit/${found.unit.id}`}>יחידה {found.unit.label}</Link>}
+      {found.assignment && <Link className="block underline" href={`/floor/unit/${found.assignment.unitId}?assignment=${found.assignment.id}`}>שיוך נשא · {found.assignment.label}</Link>}
+      {selectedDocs.length > 0 && <p className="text-sm">זהו מסמך. יש לבחור במפורש שורה וכמות לפני קליטה.</p>}
+    </Card>}
+    {showReceive && docs.length === 0 && <Card><MutationForm action={loadExerciseAction} label="טעינת תרחיש סינתטי" /></Card>}
+    {(found ? selectedDocs : docs).map((d) => {
+      const lines = (d.versions[0]?.lines ?? []) as unknown as FloorLine[];
+      return <Card key={d.id} className="space-y-3">
+        <h2 className="font-semibold">{d.externalNo} · {d.company} · גרסה {d.version}</h2>
+        <ul className="space-y-1 text-sm">{lines.map((l) => <li key={l.lineNo}>
+          שורה {l.lineNo} · {l.sku} · {l.description} · {l.quantity} {l.physical ? "יחידות" : "שירות"} {l.dimensions && `· ${l.dimensions}`}
+        </li>)}</ul>
+        {showReceive && <MutationForm action={receiveUnitAction} initialId={randomUUID()} label="אישור קליטת יחידה">
+          <input type="hidden" name="documentId" value={d.id} /><input type="hidden" name="version" value={d.version} />
+          <label className="block text-sm">שורת מקור
+            <select className={input} name="lineNo" required defaultValue=""><option value="" disabled>בחירת שורה</option>
+              {lines.filter((l) => l.physical).map((l) => <option key={l.lineNo} value={l.lineNo}>{l.lineNo} · {l.sku} · {l.dimensions}</option>)}
+            </select></label>
+          <label className="block text-sm">מזהה יחידה פיזית<input name="label" required dir="ltr" className={input} placeholder="FU-DEMO-01" /></label>
+          <label className="block text-sm">כמות בפועל<input name="quantity" type="number" min="1" required className={input} /></label>
+          <label className="block text-sm">אחראי
+            <select className={input} name="ownerId" defaultValue=""><option value="">מוביל הייצור הנוכחי</option>
+              {operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
+            </select></label>
+        </MutationForm>}
+      </Card>;
+    })}
+    <Card className="space-y-2"><h2 className="font-semibold">יחידות במעקב</h2>
+      {units.length ? <ul className="divide-y divide-border">{units.map((u) => <li key={u.id} className="flex flex-wrap items-center gap-3 py-2">
+        <Link className="underline" href={`/floor/unit/${u.id}`}>{u.label}</Link><span>{u.sku} · {u.quantity}</span><Pill>{u.state}</Pill>
+      </li>)}</ul> : <p className="text-sm text-text-secondary">אין יחידות מוצגות.</p>}
+    </Card>
+  </div>;
+}

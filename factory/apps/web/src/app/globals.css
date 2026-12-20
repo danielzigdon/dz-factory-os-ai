@@ -65,3 +65,9 @@ dialog::backdrop { background: rgb(8 15 24 / 0.75); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+@media print {
+  body * { visibility: hidden; }
+  .print-label, .print-label * { visibility: visible; }
+  .print-label { position: absolute; inset: 0 auto auto 0; }
+}

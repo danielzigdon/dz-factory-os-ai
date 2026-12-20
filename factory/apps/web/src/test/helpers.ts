@@ -1,8 +1,10 @@
 import { db } from "@/server/db";
 import { auth } from "@/server/auth";
 import { hashPassword } from "better-auth/crypto";
+import { assertDisposableDb } from "../../e2e/db-guard";
 
 export async function resetDb() {
+  assertDisposableDb(process.env.DATABASE_URL ?? "");
   const tables = await db.$queryRawUnsafe<{ tablename: string }[]>(
     "SELECT tablename FROM pg_tables WHERE schemaname='public' AND tablename <> '_prisma_migrations'",
   );

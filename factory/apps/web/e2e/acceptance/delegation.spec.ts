@@ -194,15 +194,18 @@ test("TC-DEL-06 · advancing 24 hours does not repeat the same SLA event", async
   expect(await app.db.notification.count()).toBe(count);
 });
 
-test("TC-DEL-07 · parallel workers create one notification row for L1", async ({ delApp: app }) => {
-  const { manager } = await people(app);
+test("TC-DEL-07 · parallel workers deliver each L1 notification once", async ({ delApp: app }) => {
+  const { manager, deputy } = await people(app);
   const l = await lead(app, manager.id);
   const runs = await Promise.all([app.sla.runSlaTick(l1), app.sla.runSlaTick(l1)]);
   expect(runs.reduce((n, r) => n + r.fired, 0)).toBe(1);
   expect(await app.db.slaTimer.count({ where: { leadId: l.id, level: "L1", cycle: 1 } })).toBe(1);
   const notes = await app.db.notification.findMany({ where: { eventId: app.sla.eventIdFor(l.id, "L1") } });
-  // TC-DEL-07 specifies one row per event. TC-DEL-03 separately checks delivery to both roles.
-  expect(notes).toHaveLength(1);
+  // A single event has one delivery per recipient and channel (doc 03).
+  expect(notes).toHaveLength(2);
+  expect(notes.map((n) => n.userId).sort()).toEqual([manager.id, deputy.id].sort());
+  expect(new Set(notes.map((n) => `${n.userId}:${n.channel}`)).size).toBe(2);
+  expect(new Set(notes.map((n) => n.channel)).size).toBe(1);
 });
 
 test("TC-DEL-08 · Thursday 16:50 reaches L1 on Sunday 08:20", async ({ delApp: app }) => {

@@ -15,7 +15,7 @@ async function main() {
   await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} CASCADE`);
   const hash = await hashPassword(PASSWORD);
   const ids: Record<string, string> = {};
-  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }, { email: "deputy@e2e.test", name: "ממלא מקום (דמו)", role: "deputy" }]) {
+  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }, { email: "deputy@e2e.test", name: "ממלא מקום (דמו)", role: "deputy" }, { email: "floor@e2e.test", name: "מוביל ייצור (דמו)", role: "production_lead" }, { email: "quality@e2e.test", name: "איכות (דמו)", role: "quality" }, { email: "warehouse@e2e.test", name: "מחסן (דמו)", role: "warehouse" }, { email: "tv@e2e.test", name: "לוח (דמו)", role: "tv" }]) {
     const user = await db.user.create({ data: { ...u, teamId: "sales", emailVerified: true } });
     await db.account.create({ data: { userId: user.id, accountId: user.id, providerId: "credential", password: hash } });
     ids[u.role] = user.id;
@@ -40,9 +40,9 @@ async function main() {
   const sup = await Promise.all(["אבקות הדרום (דמו)", "צבעי השפלה (דמו)"].map((name) => db.supplier.create({ data: { name } })));
   const from = new Date(t - 30 * 86_400_000);
   await db.supplierPrice.createMany({ data: [
-    { supplierId: sup[0]!.id, powderSku: "PE-7016-MAT", description: "פוליאסטר אפור אנתרציט מט (דמו)", priceKg: 3450, moqKg: 25, leadTimeDays: 7, validFrom: from, createdById: ids.manager! },
-    { supplierId: sup[1]!.id, powderSku: "PE-7016-MAT", description: null, priceKg: 3290, moqKg: 50, leadTimeDays: 12, validFrom: from, createdById: ids.manager! },
-    { supplierId: sup[1]!.id, powderSku: "PE-9005-GL", description: "פוליאסטר שחור מבריק (דמו)", priceKg: 3100, moqKg: 25, leadTimeDays: 10, validFrom: from, validTo: new Date(t - 86_400_000), createdById: ids.manager! },
+    { supplierId: sup[0]!.id, powderSku: "PE-7016-MAT", description: "פוליאסטר אפור אנתרציט מט (דמו)", priceKg: 3450, pricePerUnit: 3450, freightMinor: 0, taxIncluded: false, taxRateBps: 1800, sourceRef: "DEMO-PRICE", moqKg: 25, leadTimeDays: 7, validFrom: from, createdById: ids.manager! },
+    { supplierId: sup[1]!.id, powderSku: "PE-7016-MAT", description: null, priceKg: 3290, pricePerUnit: 3290, freightMinor: 0, taxIncluded: false, taxRateBps: 1800, sourceRef: "DEMO-PRICE", moqKg: 50, leadTimeDays: 12, validFrom: from, createdById: ids.manager! },
+    { supplierId: sup[1]!.id, powderSku: "PE-9005-GL", description: "פוליאסטר שחור מבריק (דמו)", priceKg: 3100, pricePerUnit: 3100, freightMinor: 0, taxIncluded: false, taxRateBps: 1800, sourceRef: "DEMO-PRICE", moqKg: 25, leadTimeDays: 10, validFrom: from, validTo: new Date(t - 86_400_000), createdById: ids.manager! },
   ] });
   await db.$disconnect();
 }

@@ -1,0 +1,90 @@
+import { expect, test, type Page } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import { PASSWORD } from "./fixtures";
+
+async function login(page: Page, email: string) {
+  const addresses: Record<string, string> = {
+    "floor@e2e.test": "192.0.2.11", "quality@e2e.test": "192.0.2.12",
+    "warehouse@e2e.test": "192.0.2.13", "tv@e2e.test": "192.0.2.14",
+  };
+  // Independent synthetic clients keep the real sign-in limiter active during the suite.
+  await page.context().setExtraHTTPHeaders({ "x-forwarded-for": addresses[email]! });
+  await page.goto("/login");
+  await page.getByLabel("אימייל").fill(email);
+  await page.getByLabel("סיסמה").fill(PASSWORD);
+  await page.getByRole("button", { name: "כניסה" }).click();
+  await page.waitForURL((url) => url.pathname !== "/login");
+}
+
+test.describe.serial("floor and stock workflow", () => {
+  let unitUrl = "";
+  test("scan opens a document and requires an explicit physical line", async ({ page }) => {
+    await login(page, "floor@e2e.test");
+    await expect(page.getByRole("heading", { name: "עמדת סריקה" })).toBeVisible();
+    await page.getByRole("button", { name: "טעינת תרחיש סינתטי" }).click();
+    await expect(page.getByRole("heading", { name: /SO-DEMO-24/ })).toBeVisible();
+    await page.getByLabel("קוד מסמך, יחידה או נשא").fill("SO-DEMO-24");
+    await page.getByRole("button", { name: "זיהוי קוד" }).click();
+    await expect(page.getByText(/זהו מסמך/)).toBeVisible();
+    await page.getByLabel("שורת מקור").selectOption("2");
+    await page.getByLabel("מזהה יחידה פיזית").fill("FU-E2E-B");
+    await page.getByLabel("כמות בפועל").fill("14");
+    await page.getByRole("button", { name: "אישור קליטת יחידה" }).click();
+    await page.getByRole("link", { name: "פתיחת היחידה" }).click();
+    await expect(page.getByRole("heading", { name: "יחידה FU-E2E-B" })).toBeVisible();
+    unitUrl = page.url();
+    await expect(page.getByRole("img", { name: /קוד QR/ })).toBeVisible();
+    await page.getByLabel("כמות לילד הראשון").fill("8");
+    // Scope the split form so other transition buttons cannot be selected.
+    await page.locator("section").filter({ has: page.getByRole("heading", { name: "פיצול יחידה" }) }).last()
+      .getByRole("button", { name: "אישור דיווח" }).click();
+    await expect(page.getByRole("link", { name: /FU-/ }).first()).toBeVisible();
+  });
+  test("quality can release a child and warehouse can see the synthetic receipt", async ({ page, browser }) => {
+    await login(page, "quality@e2e.test");
+    await expect(page.getByRole("heading", { name: "עמדת סריקה" })).toBeVisible();
+    await page.goto(unitUrl);
+    await expect(page.getByRole("heading", { name: "יחידה FU-E2E-B" })).toBeVisible();
+    await page.getByRole("link", { name: /^FU-/ }).first().click();
+    const release = page.locator("section").filter({ has: page.getByRole("heading", { name: "שחרור איכות" }) });
+    await release.getByLabel("סיבה").fill("בדיקה סינתטית");
+    await release.getByRole("button", { name: "אישור דיווח" }).click();
+    await expect(page.getByText("RELEASED", { exact: true })).toBeVisible();
+    const stock = await browser.newPage();
+    await login(stock, "warehouse@e2e.test");
+    await stock.goto("/stock");
+    await expect(stock.getByRole("heading", { name: "מלאי אבקה" })).toBeVisible();
+    await expect(stock.getByText(/DN-DEMO-A/)).toBeVisible();
+    await stock.close();
+  });
+  test("TV displays only the independent board and denies other pages", async ({ page }) => {
+    await login(page, "tv@e2e.test");
+    await expect(page.getByRole("heading", { name: "לוח ייצור" })).toBeVisible();
+    await expect(page.getByText(/עדכון אחרון/)).toBeVisible();
+    await page.goto("/floor");
+    await expect(page).toHaveURL(/\/board/);
+    const denied = await page.request.get("/api/floor/photos/00000000-0000-0000-0000-000000000000");
+    expect(denied.status()).toBe(403);
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const a = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+      expect(a.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    }
+  });
+  test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {
+    test.setTimeout(180_000);
+    await login(page, "floor@e2e.test");
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const path of ["/floor", unitUrl, "/stock", "/assistant"]) {
+        await page.goto(path);
+        await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+        const a = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+        expect(a.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? "")), path).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true);
+      }
+    }
+  });
+
+});

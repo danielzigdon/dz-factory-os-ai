@@ -1,0 +1,285 @@
+import "server-only";
+import { createHash, randomUUID } from "node:crypto";
+import type { Actor } from "@yc/domain";
+import { allowed, grantFor } from "@yc/domain";
+import type { Prisma } from "@yc/db";
+import { db } from "./db";
+import { authorize } from "./actor";
+import { audit } from "./audit";
+import { badRequest, conflict, forbidden } from "./errors";
+
+type Tx = Prisma.TransactionClient;
+export type FloorLine = { lineNo: number; sku: string; description: string; quantity: number; physical: boolean; dimensions: string; finish: string };
+const LINES: FloorLine[] = [
+  { lineNo: 1, sku: "PART-01", description: "חלק לדוגמה א׳", quantity: 10, physical: true, dimensions: "100×50", finish: "מט" },
+  { lineNo: 2, sku: "PART-01", description: "חלק לדוגמה ב׳", quantity: 14, physical: true, dimensions: "120×50", finish: "מט" },
+  { lineNo: 3, sku: "SERVICE", description: "שירות לדוגמה", quantity: 1, physical: false, dimensions: "", finish: "" },
+];
+const COMPANY = "DEMO-A";
+export const STATIONS = ["RECEIVING", "PREP", "COATING", "COOLING", "QUALITY", "PACKING"] as const;
+const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
+const validId = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+const positive = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= 1_000_000;
+function checkRequest(id: string) { if (!validId(id)) throw badRequest("INVALID_INPUT"); }
+function reasonText(s: string) {
+  const v = s.trim();
+  if (v.length < 3 || v.length > 300) throw badRequest("REASON_REQUIRED");
+  return v;
+}
+async function requestLock(tx: Tx, key: string) {
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${key}, 0))::text`;
+}
+async function prior(tx: Tx, requestId: string, payloadHash: string, actor: Actor) {
+  const old = await tx.floorEvent.findUnique({ where: { requestId } });
+  if (!old) return null;
+  if (old.actorId !== actor.id || old.payloadHash !== payloadHash) throw conflict("REQUEST_CONFLICT");
+  return old.result as { unitId: string; children?: string[]; assignmentId?: string };
+}
+function floorRead(actor: Actor) {
+  if (!actor.active || !["production", "stock", "quality"].some((r) => grantFor(actor.role, r as "production", "read"))) throw forbidden();
+}
+function unitRead(actor: Actor, u: { ownerId: string | null; document: { source: string; company: string } }) {
+  floorRead(actor);
+  if (u.document.source !== "mock" || u.document.company !== COMPANY) throw forbidden();
+  if (actor.role === "operator" && !allowed(actor, "production", "read", { ownerId: u.ownerId })) throw forbidden();
+}
+function docAllowed(d: { source: string; company: string }) {
+  if (d.source !== "mock" || d.company !== COMPANY) throw forbidden();
+}
+async function getLockedUnit(tx: Tx, id: string, actor: Actor) {
+  if (!validId(id)) throw badRequest("NOT_FOUND");
+  await tx.$queryRaw`SELECT id FROM floor_units WHERE id = ${id}::uuid FOR UPDATE`;
+  const u = await tx.floorUnit.findUnique({ where: { id }, include: { document: true } });
+  if (!u) throw badRequest("NOT_FOUND");
+  unitRead(actor, u);
+  const versions = await db.floorDocumentVersion.findMany({ where: { documentId: u.documentId, version: { in: [u.sourceVersion, u.document.version] } } });
+  const sourceLines = versions.map((v) => ({ version: v.version, line: (v.lines as unknown as FloorLine[]).find((l) => l.lineNo === u.lineNo) ?? null }));
+  return { ...u, sourceLines };
+}
+async function linesAt(tx: Pick<Tx, "floorDocumentVersion">, documentId: string, version: number): Promise<FloorLine[]> {
+  const row = await tx.floorDocumentVersion.findUnique({ where: { documentId_version: { documentId, version } } });
+  if (!row || !Array.isArray(row.lines)) throw conflict("SOURCE_CHANGED");
+  return row.lines as unknown as FloorLine[];
+}
+async function currentLine(tx: Tx, d: { id: string; version: number }, lineNo: number) {
+  const line = (await linesAt(tx, d.id, d.version)).find((l) => l.lineNo === lineNo);
+  if (!line || !line.physical) throw badRequest("PHYSICAL_LINE_REQUIRED");
+  return line;
+}
+
+/** Explicitly loads a fixed synthetic exercise. No real document ingestion is enabled. */
+export async function loadFloorExercise(actor: Actor) {
+  authorize(actor, "production", "update");
+  if (grantFor(actor.role, "production", "update") !== "all") throw forbidden();
+  return db.$transaction(async (tx) => {
+    await requestLock(tx, "floor-exercise");
+    const d = await tx.floorDocument.upsert({
+      where: { source_company_kind_direction_externalNo: { source: "mock", company: COMPANY, kind: "order", direction: "inbound", externalNo: "SO-DEMO-24" } },
+      create: { source: "mock", company: COMPANY, kind: "order", direction: "inbound", externalNo: "SO-DEMO-24", version: 1 }, update: {},
+    });
+    await tx.floorDocumentVersion.upsert({ where: { documentId_version: { documentId: d.id, version: 1 } },
+      create: { documentId: d.id, version: 1, lines: LINES as unknown as Prisma.InputJsonValue }, update: {} });
+    for (const suffix of ["A", "B"]) {
+      const data = { source: "mock", company: COMPANY, documentNo: "DN-DEMO-" + suffix, lineNo: 1, sku: "POWDER-01",
+        lot: "LOT-" + suffix, site: "DEMO-SITE", location: "DEMO-01", expectedRal: "RAL 9005", expectedFinish: "מט", expectedGrams: 25000 };
+      await tx.powderReceipt.upsert({ where: { source_company_documentNo_lineNo: { source: data.source, company: data.company, documentNo: data.documentNo, lineNo: 1 } },
+        create: { ...data, payloadHash: hash(data), mailAt: new Date("2026-12-18T08:00:00Z"), deliveryAt: new Date("2026-12-20T08:00:00Z") }, update: {} });
+    }
+    await audit(tx, { actorId: actor.id, entity: "floor", entityId: d.id, action: "load_exercise" });
+    return d.id;
+  });
+}
+
+export async function listFloor(actor: Actor) {
+  floorRead(actor);
+  const docs = actor.role === "operator" ? [] : await db.floorDocument.findMany({
+    where: { source: "mock", company: COMPANY }, include: { versions: { orderBy: { version: "desc" }, take: 1 } }, take: 50,
+  });
+  const units = await db.floorUnit.findMany({
+    where: { document: { source: "mock", company: COMPANY }, ...(actor.role === "operator" ? { ownerId: actor.id } : {}) },
+    include: { document: true, assignments: { where: { endedAt: null } } }, orderBy: { createdAt: "desc" }, take: 500,
+  });
+  const operators = grantFor(actor.role, "production", "update") === "all"
+    ? await db.user.findMany({ where: { active: true, role: "operator" }, select: { id: true, name: true } }) : [];
+  return { docs, units, operators };
+}
+
+/** Scanning only resolves a typed identifier. It never changes a quantity or state. */
+export async function resolveFloor(actor: Actor, raw: string) {
+  floorRead(actor);
+  const code = raw.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{3,80}$/.test(code)) throw badRequest("UNKNOWN_CODE");
+  const [docs, unit, assignment] = await Promise.all([
+    db.floorDocument.findMany({ where: { source: "mock", company: COMPANY, externalNo: code }, include: { versions: { orderBy: { version: "desc" }, take: 1 } } }),
+    db.floorUnit.findUnique({ where: { label: code }, include: { document: true } }),
+    db.carrierAssignment.findFirst({ where: { carrier: code, endedAt: null }, include: { unit: { include: { document: true } } } }),
+  ]);
+  if (unit) unitRead(actor, unit);
+  if (assignment) unitRead(actor, assignment.unit);
+  if (actor.role === "operator" && docs.length) throw forbidden();
+  if (!docs.length && !unit && !assignment) throw badRequest("UNKNOWN_CODE");
+  return { docs, unit: unit ? { id: unit.id, label: unit.label } : null,
+    assignment: assignment ? { id: assignment.id, unitId: assignment.unitId, label: assignment.unit.label } : null };
+}
+
+export async function receiveUnit(actor: Actor, input: {
+  requestId: string; documentId: string; version: number; lineNo: number; quantity: number; label: string; ownerId?: string;
+}) {
+  authorize(actor, "production", "update");
+  if (grantFor(actor.role, "production", "update") !== "all") throw forbidden();
+  checkRequest(input.requestId);
+  const label = input.label.trim().toUpperCase();
+  if (!validId(input.documentId) || !/^[A-Z0-9-]{3,60}$/.test(label) || !positive(input.quantity) || !positive(input.lineNo)) throw badRequest("INVALID_INPUT");
+  const payloadHash = hash({ actor: actor.id, ...input, label, action: "receive" });
+  return db.$transaction(async (tx) => {
+    await requestLock(tx, input.requestId);
+    const old = await prior(tx, input.requestId, payloadHash, actor);
+    if (old) return old;
+    await tx.$queryRaw`SELECT id FROM floor_documents WHERE id = ${input.documentId}::uuid FOR UPDATE`;
+    const doc = await tx.floorDocument.findUnique({ where: { id: input.documentId } });
+    if (!doc) throw badRequest("NOT_FOUND");
+    docAllowed(doc);
+    if (doc.version !== input.version) throw conflict("SOURCE_CHANGED");
+    const line = await currentLine(tx, doc, input.lineNo);
+    const roots = await tx.floorUnit.aggregate({ where: { documentId: doc.id, lineNo: line.lineNo, parentId: null }, _sum: { quantity: true } });
+    if ((roots._sum.quantity ?? 0) + input.quantity > line.quantity) throw conflict("QUANTITY_EXCEEDED");
+    if (await tx.floorUnit.findUnique({ where: { label } })) throw conflict("LABEL_EXISTS");
+    if (input.ownerId) {
+      const owner = await tx.user.findFirst({ where: { id: input.ownerId, active: true, role: { in: ["operator", "production_lead"] } } });
+      if (!owner) throw badRequest("INVALID_OWNER");
+    }
+    const u = await tx.floorUnit.create({ data: { label, documentId: doc.id, sourceVersion: doc.version, lineNo: line.lineNo,
+      sku: line.sku, quantity: input.quantity, ownerId: input.ownerId || actor.id } });
+    const result = { unitId: u.id };
+    await tx.floorEvent.create({ data: { requestId: input.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: "receive", result } });
+    await audit(tx, { actorId: actor.id, entity: "floor_units", entityId: u.id, action: "receive", after: { quantity: u.quantity, lineNo: u.lineNo } });
+    return result;
+  });
+}
+
+export type FloorAction = "move" | "split" | "hold" | "release" | "rework" | "ship" | "reconfirm";
+export interface FloorCommand {
+  requestId: string; unitId: string; revision: number; action: FloorAction;
+  quantity?: number; station?: string; reason?: string; assignmentId?: string;
+}
+function authorizeCommand(actor: Actor, action: FloorAction, ownerId: string | null) {
+  switch (action) {
+    case "move": case "split": authorize(actor, "production", "update", { ownerId }); break;
+    case "hold": authorize(actor, "quality", "update"); break;
+    case "release": case "rework": authorize(actor, "quality", "approve"); break;
+    case "ship": authorize(actor, "shipments", "update"); break;
+    case "reconfirm": authorize(actor, "production", "update", { ownerId }); break;
+    default: throw badRequest("INVALID_INPUT");
+  }
+}
+
+/** One explicit confirmation, one append-only event. Replays return the original result. */
+export async function applyFloorAction(actor: Actor, c: FloorCommand) {
+  checkRequest(c.requestId);
+  const payloadHash = hash({ actor: actor.id, ...c });
+  return db.$transaction(async (tx) => {
+    await requestLock(tx, c.requestId);
+    const u = await getLockedUnit(tx, c.unitId, actor);
+    authorizeCommand(actor, c.action, u.ownerId);
+    const old = await prior(tx, c.requestId, payloadHash, actor);
+    if (old) return old;
+    if (c.assignmentId) {
+      if (!validId(c.assignmentId)) throw badRequest("INVALID_INPUT");
+      await tx.$queryRaw`SELECT id FROM carrier_assignments WHERE id = ${c.assignmentId}::uuid FOR UPDATE`;
+      const a = await tx.carrierAssignment.findUnique({ where: { id: c.assignmentId } });
+      if (!a || a.unitId !== u.id || a.endedAt) throw conflict("STALE_ASSIGNMENT");
+    }
+    if (u.revision !== c.revision) throw conflict("STALE_VERSION");
+    if (u.state === "SPLIT" || u.state === "SHIPPED") throw conflict("INVALID_TRANSITION");
+    await tx.$queryRaw`SELECT id FROM floor_documents WHERE id = ${u.documentId}::uuid FOR SHARE`;
+    const document = await tx.floorDocument.findUniqueOrThrow({ where: { id: u.documentId } });
+    u.document = document;
+    const line = await currentLine(tx, document, u.lineNo);
+    if (c.action !== "reconfirm" && u.sourceVersion !== u.document.version) throw conflict("SOURCE_CHANGED");
+    let state = u.state, station = u.station;
+    let children: string[] | undefined;
+    const reason = ["hold", "release", "rework", "reconfirm"].includes(c.action) ? reasonText(c.reason ?? "") : "";
+    if (c.action === "split" || c.action === "ship") {
+      const active = await tx.powderAllocation.findFirst({ where: { unitId: u.id, OR: [{ reservedGrams: { gt: 0 } }, { issuedGrams: { gt: 0 } }] } });
+      if (active) throw conflict("MATERIAL_ALLOCATION_OPEN");
+    }
+    switch (c.action) {
+      case "move":
+        if (u.state !== "PENDING" || !STATIONS.includes(c.station as typeof STATIONS[number])) throw badRequest("INVALID_INPUT");
+        station = c.station!; break;
+      case "hold":
+        if (!["PENDING", "RELEASED"].includes(u.state)) throw conflict("INVALID_TRANSITION");
+        state = "QUARANTINE"; break;
+      case "release":
+        if (!["PENDING", "QUARANTINE"].includes(u.state)) throw conflict("INVALID_TRANSITION");
+        state = "RELEASED"; break;
+      case "rework":
+        if (!["RELEASED", "QUARANTINE"].includes(u.state)) throw conflict("INVALID_TRANSITION");
+        state = "PENDING"; break;
+      case "ship":
+        if (u.state !== "RELEASED") throw conflict("QUALITY_RELEASE_REQUIRED");
+        state = "SHIPPED"; break;
+      case "split": {
+        if (!positive(c.quantity ?? 0) || c.quantity! >= u.quantity) throw conflict("QUANTITY_EXCEEDED");
+        const quantities = [c.quantity!, u.quantity - c.quantity!];
+        children = [];
+        for (const quantity of quantities) {
+          const child = await tx.floorUnit.create({ data: { label: "FU-" + randomUUID().toUpperCase(), documentId: u.documentId,
+            sourceVersion: u.sourceVersion, lineNo: u.lineNo, sku: u.sku, quantity, state: u.state, station: u.station, ownerId: u.ownerId, parentId: u.id } });
+          children.push(child.id);
+        }
+        state = "SPLIT"; break;
+      }
+      case "reconfirm":
+        if (u.sourceVersion === u.document.version || line.sku !== u.sku) throw conflict("SOURCE_CHANGED");
+        const roots = await tx.floorUnit.aggregate({ where: { documentId: u.documentId, lineNo: u.lineNo, parentId: null }, _sum: { quantity: true } });
+        if ((roots._sum.quantity ?? 0) > line.quantity) throw conflict("QUANTITY_EXCEEDED");
+        break;
+    }
+    if (state === "SPLIT" || state === "SHIPPED") await tx.carrierAssignment.updateMany({ where: { unitId: u.id, endedAt: null }, data: { endedAt: new Date() } });
+    await tx.floorUnit.update({ where: { id: u.id }, data: { state, station, revision: { increment: 1 },
+      ...(c.action === "reconfirm" ? { sourceVersion: u.document.version } : {}) } });
+    const result = { unitId: u.id, ...(children ? { children } : {}) };
+    await tx.floorEvent.create({ data: { requestId: c.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: c.action, result } });
+    await audit(tx, { actorId: actor.id, entity: "floor_units", entityId: u.id, action: c.action,
+      before: { state: u.state, revision: u.revision }, after: { state, station, reason, children: children ?? [] } });
+    return result;
+  });
+}
+
+export async function assignCarrier(actor: Actor, unitId: string, carrierRaw: string, requestId: string) {
+  authorize(actor, "production", "update");
+  if (grantFor(actor.role, "production", "update") !== "all") throw forbidden();
+  checkRequest(requestId);
+  const carrier = carrierRaw.trim().toUpperCase();
+  if (!/^[A-Z0-9-]{3,50}$/.test(carrier)) throw badRequest("INVALID_INPUT");
+  return db.$transaction(async (tx) => {
+    await requestLock(tx, requestId);
+    await requestLock(tx, "carrier:" + carrier);
+    const u = await getLockedUnit(tx, unitId, actor);
+    const payloadHash = hash({ actor: actor.id, unitId, carrier });
+    const old = await prior(tx, requestId, payloadHash, actor);
+    if (old) return old;
+    if (["SPLIT", "SHIPPED"].includes(u.state)) throw conflict("INVALID_TRANSITION");
+    await tx.carrierAssignment.updateMany({ where: { carrier, endedAt: null }, data: { endedAt: new Date() } });
+    const a = await tx.carrierAssignment.create({ data: { carrier, unitId } });
+    const result = { unitId, assignmentId: a.id };
+    await tx.floorEvent.create({ data: { requestId, payloadHash, actorId: actor.id, unitId, action: "assign_carrier", result } });
+    await audit(tx, { actorId: actor.id, entity: "carrier", entityId: a.id, action: "assign", after: { carrier, unitId } });
+    return result;
+  });
+}
+
+export async function floorUnitDetails(actor: Actor, id: string) {
+  floorRead(actor);
+  if (!validId(id)) throw badRequest("NOT_FOUND");
+  const u = await db.floorUnit.findUnique({ where: { id }, include: {
+    document: true, events: { orderBy: { createdAt: "desc" } }, children: true,
+    assignments: { orderBy: { startedAt: "desc" } }, photos: { select: { id: true, createdAt: true, assignmentId: true } },
+  } });
+  if (!u) throw badRequest("NOT_FOUND");
+  unitRead(actor, u);
+  const versions = await db.floorDocumentVersion.findMany({ where: { documentId: u.documentId, version: { in: [u.sourceVersion, u.document.version] } } });
+  const sourceLines = versions.map((v) => ({ version: v.version, line: (v.lines as unknown as FloorLine[]).find((l) => l.lineNo === u.lineNo) ?? null }));
+  return { ...u, sourceLines };
+}

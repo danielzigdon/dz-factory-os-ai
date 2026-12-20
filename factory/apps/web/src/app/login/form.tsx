@@ -20,14 +20,14 @@ export function LoginForm() {
       return setError(r.error.status === 429 ? "יותר מדי ניסיונות בזמן קצר. המתינו מעט ונסו שוב." : "פרטי הכניסה שגויים.");
     }
     if ((r.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) return setStep("totp");
-    router.replace("/leads");
+    router.replace("/start");
   }
   async function onTotp(fd: FormData) {
     setBusy(true); setError(null);
     const r = await authClient.twoFactor.verifyTotp({ code: String(fd.get("code")) });
     setBusy(false);
     if (r.error) return setError("הקוד שגוי או שפג תוקפו.");
-    router.replace("/leads");
+    router.replace("/start");
   }
 
   return step === "password" ? (

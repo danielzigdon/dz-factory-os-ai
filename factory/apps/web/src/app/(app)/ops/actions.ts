@@ -7,6 +7,7 @@ import { HttpError } from "@/server/errors";
 import { requestRetry, requestSync } from "@/server/integration";
 import { addSupplierPrice } from "@/server/suppliers";
 import { createInvitation, deactivateUser } from "@/server/users";
+import { zonedTime } from "@yc/domain";
 import { setExternalDocument } from "@/server/quotes";
 
 export type OpsResult = { error?: string; ok?: boolean; link?: string };
@@ -36,7 +37,16 @@ const Price = z.object({
   supplierName: z.string().trim().min(1).max(80),
   powderSku: z.string().trim().min(2).max(40),
   description: z.string().trim().max(120).optional(),
-  priceKg: z.coerce.number().positive().max(10_000),
+  pricePerUnit: z.coerce.number().positive().max(1_000_000),
+  unitGrams: z.coerce.number().int(),
+  currency: z.enum(["ILS", "USD", "EUR"]),
+  freight: z.coerce.number().min(0).max(1_000_000),
+  tax: z.enum(["included", "excluded"]),
+  taxRate: z.coerce.number().min(0).max(100),
+  sourceRef: z.string().trim().min(3).max(120),
+  paymentTerms: z.string().trim().max(120).optional(),
+  certificateRef: z.string().trim().max(120).optional(),
+  availableKg: z.string().optional(),
   moqKg: z.coerce.number().int().min(0).max(100_000),
   leadTimeDays: z.coerce.number().int().min(0).max(365),
   validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
@@ -48,8 +58,12 @@ export async function addPriceAction(_: OpsResult, fd: FormData) {
   if (!p.success) return { error: "INVALID_INPUT" };
   const d = p.data;
   return run(() => addSupplierPrice(a, {
-    supplierName: d.supplierName, powderSku: d.powderSku, description: d.description ?? null, priceKg: Math.round(d.priceKg * 100),
-    moqKg: d.moqKg, leadTimeDays: d.leadTimeDays, validFrom: new Date(`${d.validFrom}T00:00:00+02:00`), validTo: d.validTo ? new Date(`${d.validTo}T23:59:59+02:00`) : null,
+    supplierName: d.supplierName, powderSku: d.powderSku, description: d.description ?? null,
+    pricePerUnit: Math.round(d.pricePerUnit * 100), unitGrams: d.unitGrams, currency: d.currency,
+    freightMinor: Math.round(d.freight * 100), taxIncluded: d.tax === "included", taxRateBps: Math.round(d.taxRate * 100),
+    sourceRef: d.sourceRef, paymentTerms: d.paymentTerms, certificateRef: d.certificateRef,
+    availableGrams: d.availableKg ? Math.round(Number(d.availableKg) * 1000) : null,
+    moqKg: d.moqKg, leadTimeDays: d.leadTimeDays, validFrom: zonedTime(`${d.validFrom}T00:00`), validTo: d.validTo ? new Date(zonedTime(`${d.validTo}T23:59`).getTime() + 59_999) : null,
   }), "/supplier-prices");
 }
 

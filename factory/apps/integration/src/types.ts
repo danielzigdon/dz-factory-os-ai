@@ -20,6 +20,7 @@ export interface PQuote { quoteId: string; custId: string; version: string; stat
  */
 export interface PriorityReadAdapter {
   readonly mode: "mock";
+  readonly company: "DEMO-A" | "DEMO-B";
   listItems(): Promise<PItem[]>;
   listCustomers(): Promise<PCustomer[]>;
   listOrders(): Promise<POrder[]>;

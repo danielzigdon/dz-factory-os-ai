@@ -19,6 +19,12 @@ const USERS = [
   { email: "yoav@demo.test", name: "יואב (דמו)", role: "sales", teamId: "sales" },
   { email: "deputy@demo.test", name: "ממלא מקום (דמו)", role: "deputy", teamId: "sales" },
   { email: "floor@demo.test", name: "מוביל ייצור (דמו)", role: "production_lead", teamId: "floor" },
+  { email: "operator@demo.test", name: "מפעיל (דמו)", role: "operator", teamId: "floor" },
+  { email: "quality@demo.test", name: "איכות (דמו)", role: "quality", teamId: "floor" },
+  { email: "warehouse@demo.test", name: "מחסן (דמו)", role: "warehouse", teamId: "floor" },
+  { email: "finance@demo.test", name: "כספים (דמו)", role: "finance", teamId: "office" },
+  { email: "tv@demo.test", name: "לוח (דמו)", role: "tv", teamId: "floor" },
+  { email: "admin@demo.test", name: "מנהל הרשאות (דמו)", role: "user_admin", teamId: "office" },
 ];
 
 const CUSTOMERS = [

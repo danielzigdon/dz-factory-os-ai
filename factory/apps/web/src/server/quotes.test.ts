@@ -154,3 +154,29 @@ describe("TC-DUP-08 with an opportunity", () => {
     await expect(mergeLeads(act(c.manager), c.lead.id, b.id)).rejects.toMatchObject({ code: "BOTH_HAVE_OPPORTUNITIES" });
   });
 });
+
+describe("quote concurrency regression", () => {
+  it("serializes simultaneous approval and rejects the stale decision", async () => {
+    const { manager, sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, BIG_DISCOUNT, null);
+    await submitQuote(act(sales), q.id);
+    const [approval] = await pendingApprovals(act(manager));
+    const decisions = await Promise.allSettled([
+      decideApproval(act(manager), approval!.id, true, "אישור"),
+      decideApproval(act(manager), approval!.id, false, "דחייה"),
+    ]);
+    expect(decisions.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(await db.auditEvent.count({ where: { entity: "approvals", entityId: approval!.id } })).toBe(1);
+  });
+  it("does not approve a version concurrently replaced by an edit", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    const results = await Promise.allSettled([
+      submitQuote(act(sales), q.id), saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 30 }]),
+    ]);
+    expect(results.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const row = await db.quote.findUniqueOrThrow({ where: { id: q.id }, include: { versions: true } });
+    if (row.status === "APPROVED_INTERNAL") expect(row.versions.find((v) => v.id === row.currentVersionId)?.lockedAt).toBeTruthy();
+    else expect(row.status).toBe("DRAFT");
+  });
+});

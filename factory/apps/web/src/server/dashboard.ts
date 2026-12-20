@@ -1,12 +1,14 @@
 import "server-only";
 import { zonedTime, type Actor } from "@yc/domain";
 import { db } from "./db";
+import { authorize } from "./actor";
 import { leadScopeWhere } from "./leads";
 
 const OPEN = ["NEW", "TRIAGE", "ASSIGNED", "CONTACTED"];
 
 /** S01, CRM widgets only (A-08). All counts respect the actor's lead scope. */
 export async function getDashboard(actor: Actor, now = new Date()) {
+  authorize(actor, "leads", "read");
   const scope = leadScopeWhere(actor);
   const dayStart = zonedTime(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" }).format(now) + "T00:00");
   const since30 = new Date(now.getTime() - 30 * 86_400_000);

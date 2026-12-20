@@ -13,6 +13,16 @@ import { notifyManagers } from "./lockout";
 
 type Tx = Prisma.TransactionClient;
 
+// Serialize edits and decisions on the same quote. The caller's view must still be current.
+async function lockQuote(tx: Tx, expected: { id: string; status: string; currentVersionId: string | null }) {
+  await tx.$queryRaw`SELECT id FROM quotes WHERE id = ${expected.id}::uuid FOR UPDATE`;
+  const current = await tx.quote.findUnique({ where: { id: expected.id } });
+  if (!current || current.status !== expected.status || current.currentVersionId !== expected.currentVersionId) {
+    throw conflict("STALE_VERSION");
+  }
+}
+
+
 async function loadOpportunity(actor: Actor, id: string, action: "read" | "create" | "update") {
   const opp = await db.opportunity.findUnique({ where: { id }, include: { lead: { include: { originalOwner: true, actingOwner: true } } } });
   if (!opp) throw badRequest("NOT_FOUND");
@@ -86,6 +96,7 @@ export async function saveQuote(actor: Actor, quoteId: string, lines: LineInput[
   if (!canRevise(q.status)) throw conflict("INVALID_TRANSITION");
   const cur = await db.quoteVersion.findUniqueOrThrow({ where: { id: q.currentVersionId! } });
   return db.$transaction(async (tx) => {
+    await lockQuote(tx, q);
     if (q.status === "DRAFT" && !cur.lockedAt) {
       await tx.quoteLine.deleteMany({ where: { quoteVersionId: cur.id } });
       await tx.quoteVersion.delete({ where: { id: cur.id } });
@@ -113,6 +124,7 @@ export async function submitQuote(actor: Actor, quoteId: string, now = new Date(
   const v = await db.quoteVersion.findUniqueOrThrow({ where: { id: q.currentVersionId! } });
   const needs = ((v.snapshot as { needsApproval?: string[] }).needsApproval ?? []);
   return db.$transaction(async (tx) => {
+    await lockQuote(tx, q);
     await tx.quote.update({ where: { id: q.id }, data: { status: "REVIEW" } });
     if (needs.length === 0) {
       await tx.approval.create({ data: { quoteVersionId: v.id, requestedById: actor.id, reason: "within_thresholds", decision: "auto", decidedAt: now } });
@@ -138,6 +150,9 @@ export async function decideApproval(actor: Actor, approvalId: string, approve: 
   const q = a.version.quote;
   if (q.status !== "REVIEW" || q.currentVersionId !== a.quoteVersionId) throw conflict("STALE_VERSION");
   await db.$transaction(async (tx) => {
+    await lockQuote(tx, q);
+    const pending = await tx.approval.findUnique({ where: { id: a.id } });
+    if (pending?.decision !== "pending") throw conflict("NOT_PENDING");
     await tx.approval.update({ where: { id: a.id }, data: { decision: approve ? "approved" : "rejected", approvedById: actor.id, note, decidedAt: now } });
     if (approve) await lockAndApprove(tx, q.id, a.quoteVersionId, now);
     else await tx.quote.update({ where: { id: q.id }, data: { status: "DRAFT" } });
@@ -150,6 +165,7 @@ export async function markSent(actor: Actor, quoteId: string) {
   const { q } = await loadQuote(actor, quoteId, "update");
   if (!canMoveQuote(q.status, "SENT")) throw conflict("INVALID_TRANSITION");
   await db.$transaction(async (tx) => {
+    await lockQuote(tx, q);
     await tx.quote.update({ where: { id: q.id }, data: { status: "SENT" } });
     await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "sent" });
   });
@@ -163,6 +179,7 @@ export async function customerDecision(actor: Actor, quoteId: string, accepted: 
   const { q, opp } = await loadQuote(actor, quoteId, "update");
   if (!canMoveQuote(q.status, accepted ? "ACCEPTED_CUSTOMER" : "REJECTED")) throw conflict("INVALID_TRANSITION");
   await db.$transaction(async (tx) => {
+    await lockQuote(tx, q);
     if (!accepted) {
       await tx.quote.update({ where: { id: q.id }, data: { status: "REJECTED" } });
       await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "customer_rejected" });
@@ -196,6 +213,7 @@ export async function setExternalDocument(actor: Actor, quoteId: string, docIdRa
   });
   if (taken) throw conflict("DOCUMENT_ALREADY_LINKED");
   await db.$transaction(async (tx) => {
+    await lockQuote(tx, q);
     await tx.quote.update({ where: { id: q.id }, data: { externalDocumentId: docId, syncState: "link_claimed" } });
     await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "link_claimed", before: { externalDocumentId: q.externalDocumentId }, after: { externalDocumentId: docId } });
   });

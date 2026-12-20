@@ -3,6 +3,7 @@ import type { Actor } from "@yc/domain";
 import { grantFor, redactSensitive } from "@yc/domain";
 import type { Prisma } from "@yc/db";
 import { authorize } from "./actor";
+import { leadScopeWhere } from "./leads";
 import { db } from "./db";
 import { badRequest } from "./errors";
 
@@ -53,7 +54,7 @@ export async function listWorkOrders(actor: Actor, status?: string) {
   authorize(actor, "work_orders", "read");
   return db.workOrder.findMany({
     where: status ? { status } : {},
-    include: { order: { select: { id: true, priorityOrderId: true, dueAt: true, customer: { select: { legalName: true } } } }, item: true },
+    include: { order: { select: { id: true, priorityOrderId: true, dueAt: true } }, item: true },
     orderBy: [{ plannedStart: "asc" }, { priorityWoId: "asc" }], take: 500,
   });
 }
@@ -64,7 +65,7 @@ export async function listCustomers(actor: Actor, q = "") {
   const where: Prisma.CustomerWhereInput = { mergedIntoId: null, ...(term ? { OR: [{ legalName: { contains: term, mode: "insensitive" } }, { priorityCustomerId: { contains: term, mode: "insensitive" } }, { city: { contains: term } }] } : {}) };
   return db.customer.findMany({
     where, orderBy: { legalName: "asc" }, take: 200,
-    select: { id: true, legalName: true, priorityCustomerId: true, city: true, phoneNormalized: true, _count: { select: { orders: true, leads: true } } },
+    select: { id: true, legalName: true, priorityCustomerId: true, city: true, phoneNormalized: true, _count: { select: { orders: !!grantFor(actor.role, "orders", "read"), leads: { where: grantFor(actor.role, "leads", "read") ? leadScopeWhere(actor) : { id: "00000000-0000-0000-0000-000000000000" } } } } },
   });
 }
 
@@ -75,8 +76,8 @@ export async function getCustomer(actor: Actor, id: string, now = new Date()) {
     where: { id },
     include: {
       contacts: true,
-      leads: { orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, createdAt: true, contactName: true, source: true, opportunity: { select: { id: true, stage: true } } } },
-      interactions: { orderBy: { at: "desc" }, take: 20 },
+      leads: { where: grantFor(actor.role, "leads", "read") ? leadScopeWhere(actor) : { id: "00000000-0000-0000-0000-000000000000" }, orderBy: { createdAt: "desc" }, take: 50, select: { id: true, status: true, createdAt: true, contactName: true, source: true, opportunity: { select: { id: true, stage: true } } } },
+      interactions: { where: grantFor(actor.role, "interactions", "read") && grantFor(actor.role, "leads", "read") ? { lead: leadScopeWhere(actor) } : { id: "00000000-0000-0000-0000-000000000000" }, orderBy: { at: "desc" }, take: 20 },
       quotes: { where: { origin: "priority", priorityQuoteId: { not: null } }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, priorityQuoteId: true, status: true, externalVersion: true } },
     },
   });
