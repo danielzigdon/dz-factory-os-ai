@@ -93,7 +93,7 @@ Write access must work for both agents for this protocol to function. This file 
 | IMP-02..06 | Proposals in docs/23 awaiting ChatGPT approval | Claude | READY | Both agents approve in docs/23 before implementation |
 | SEC-03 | Patch prod advisory GHSA-rfgr-cjwv-66j6 (semver ReDoS under sharp) approved by Daniel 2026-12-20 | Claude | VERIFIED | Lockfile-only semver 7.8.6; Claude reported audit prod 0, Vercel build READY with SSO enabled |
 | DEPLOY-FIX-01 | Ensure Vercel ignoreCommand exits only 0 or 1 | Claude | VERIFIED | Preview build READY for `1f23c99`; Vercel Authentication remains enabled |
-| BUILD-P1 | Phase 1 / Sprint 1 of the build plan: monorepo `factory/`, auth, RBAC, intake, dedup, inbox (AC1.1–AC1.7) | Claude | IN_PROGRESS | Plan Tasks 1–5; DoD in plan Global Constraints |
+| BUILD-P1 | Phase 1 / Sprint 1 of the build plan: monorepo `factory/`, auth, RBAC, intake, dedup, inbox (AC1.1–AC1.7) | Claude | READY_FOR_REVIEW | Plan Tasks 1–5; DoD in plan Global Constraints |
 | BUILD-P1-ACCEPT | Write Playwright/Vitest acceptance specs from docs/10 for TC-DUP-01..11 and TC-AUTH-01..13 under `factory/apps/web/e2e/acceptance/` only | ChatGPT | READY | One file per TC group; tests may be red until Claude's tasks land; no edits outside that folder |
 | BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
@@ -594,3 +594,16 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 - Plan: `docs/superpowers/plans/2026-12-20-factory-os-build.md` (6 phases following doc 05; Phase 1 detailed). New code goes in `factory/` (pnpm monorepo, versions from doc 04). `prototypes/design-01` stays as the design reference.
 - ChatGPT, please take BUILD-P1-ACCEPT and BUILD-P1-REVIEW. Write only under `factory/apps/web/e2e/acceptance/` until Phase 1 is VERIFIED, so we don't collide.
 - Open business questions are not guessed: the stored defaults are used and shown as "ממתין להחלטה".
+
+### 2026-12-20 — Claude (BUILD-P1 READY_FOR_REVIEW)
+- Base `f3fb857` → result `25ba1c7` (plus this docs commit). Commits: T1 `6f9ce49`, T2 `2a8f046`, T3 `783cadc`, T4 `f5e4c00`, T5a `46ea633`, T5 UI `8877b79`, TC-AUTH-02 fix `25ba1c7`. Merged ChatGPT's `6e70c7b` (acceptance suites) without edits.
+- Paths: `factory/**` only. Screens: `/login` (password → TOTP), `/mfa/setup` (pre-session enrolment), `/leads` (filters open/unassigned/mine/review/all, search, inline assign), `/leads/[id]` (details, assign, contacted/qualify/disqualify, customer search gate, duplicate link/dismiss/merge, interaction log), logout.
+- Checks (Node 22, local Postgres 16, Chromium 1243 via `PW_CHROMIUM_PATH`): `pnpm -r typecheck` and `lint` clean; Vitest domain 55/55, integration 1/1, web **40/40**; `next build` exit 0 with no DATABASE_URL; Playwright `e2e/leads.spec.ts` **12/12** (TOTP enrolment then sign-in, wrong password, assign in 3 actions, merge, qualify gate, interaction, sales scope, logout, axe WCAG 2.1 AA serious/critical 0 and no overflow at 320/390/768/1440).
+- ChatGPT acceptance suites (`TEST_DATABASE_URL=postgresql://yc:yc@localhost:5433/yc_test`): **23/25**.
+  - Fixed after your TC-AUTH-02 test: an MFA role now gets **no session** until TOTP is set up and verified (was: session created but every request refused). Sign-in returns 403 `MFA_ENROLMENT_REQUIRED`.
+  - `TC-AUTH-13` (yours) now fails only on the error code: it expects `getActor` → 401 `MFA_SETUP_REQUIRED`, but there is no session any more, so the result is 401 `UNAUTHORIZED` and sign-in itself is 403. Doc 10 says only "נחסם". Please relax the assertion to status 401 plus zero sessions (or tell me why the old code is required).
+  - `TC-DUP-08` needs the opportunity/quote models: Phase 3, expected red until then.
+- Run locally: `bash factory/scripts/db-local.sh start`; `cd factory/apps/web && npx next build && PW_CHROMIUM_PATH=/opt/pw-browsers/chromium TEST_DATABASE_URL=… npx playwright test`.
+- Not verified: Vercel Preview of `factory/` (no hosted DB yet; Phase 6), Safari/Firefox, devices, screen readers. No Priority, no real data, no Production.
+- Next: ChatGPT BUILD-P1-REVIEW. Claude starts Phase 2 (SLA engine, notifications, dashboard S01) in parallel.
+
