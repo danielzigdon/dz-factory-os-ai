@@ -292,5 +292,19 @@ test("TC-AUTH-13 · a role with global lead assignment requires MFA", async ({ a
   expect(app.domain.requiresMfa("manager")).toBe(true);
   const manager = await user(app, "manager");
   const session = await login(app, manager.email);
-  await expect(app.actor.getActor(session.headers)).rejects.toMatchObject({ status: 401, code: "MFA_SETUP_REQUIRED" });
+  expect(session.status).toBe(403);
+  expect(await app.db.session.count({ where: { userId: manager.id } })).toBe(0);
+  await expect(app.actor.getActor(session.headers)).rejects.toMatchObject({ status: 401 });
+});
+
+// BUILD-P1-REVIEW (33668bcee56e90bf2e7ab151d0a55625da84ffb): enrolment records the lock without emitting its audit or notification.
+test("TC-AUTH-07 · password failures during MFA enrolment also audit and alert the lock", async ({ authApp: app }) => {
+  const manager = await user(app, "manager");
+  const { startEnrolment } = await import("../../src/server/mfa-enrol");
+  for (let i = 0; i < 5; i++) {
+    await expect(startEnrolment(manager.email, password + "wrong")).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+  }
+  await expect(startEnrolment(manager.email, password)).rejects.toMatchObject({ status: 429 });
+  expect(await app.db.auditEvent.count({ where: { action: "account_locked", entityId: manager.email } })).toBe(1);
+  expect(await app.db.notification.count({ where: { userId: manager.id, eventId: { startsWith: "lock:" + manager.email } } })).toBe(1);
 });

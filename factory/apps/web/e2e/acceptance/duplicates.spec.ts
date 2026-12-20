@@ -269,3 +269,12 @@ test("TC-DUP-11 · concurrent identical source events create one lead and one au
   expect(await app.db.lead.count({ where: { source: fields.source, sourceEventId: fields.eventId } })).toBe(1);
   expect(await app.db.auditEvent.count({ where: { entityId: ids[0], action: "intake" } })).toBe(1);
 });
+
+// BUILD-P1-REVIEW (33668bcee56e90bf2e7ab151d0a55625da84ffb): count-then-insert admits concurrent requests above the limit.
+test("AC1.6 · concurrent intake respects the configured source rate limit", async ({ dupApp: app }) => {
+  await app.db.setting.create({ data: { key: "intake.rate_limit_per_minute", value: 2 } });
+  const responses = await Promise.all(Array.from({ length: 10 }, () => request(app)));
+  expect(responses.filter((r) => r.status === 201)).toHaveLength(2);
+  expect(responses.filter((r) => r.status === 429)).toHaveLength(8);
+  expect(await app.db.lead.count()).toBe(2);
+});
