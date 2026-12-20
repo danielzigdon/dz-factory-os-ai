@@ -40,11 +40,12 @@ describe("Sprint 1 auth (A-02)", () => {
     await expect(acceptInvitation(inv.token, "B", "password1234")).rejects.toThrow("WEAK_PASSWORD");
   });
 
-  it("TC-AUTH-02/13: a manager without TOTP gets no usable session", async () => {
+  it("TC-AUTH-02/13: a manager without TOTP gets no session", async () => {
     const mgr = await makeUser("manager", { twoFactorEnabled: false });
     const { headers, status } = await signIn(mgr.email);
-    expect(status).toBe(200);
-    await expect(getActor(headers)).rejects.toThrow("MFA_SETUP_REQUIRED");
+    expect(status).toBe(403);
+    expect(await db.session.count({ where: { userId: mgr.id } })).toBe(0);
+    await expect(getActor(headers)).rejects.toMatchObject({ status: 401 });
   });
 
   it("a sales user without MFA gets a session", async () => {

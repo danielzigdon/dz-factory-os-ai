@@ -13,6 +13,6 @@ export function totp(secret: string, now = Date.now()): string {
   const counter = Buffer.alloc(8);
   counter.writeBigUInt64BE(BigInt(Math.floor(now / 30_000)));
   const h = createHmac("sha1", base32(secret)).update(counter).digest();
-  const o = h[h.length - 1] & 0xf;
+  const o = (h[h.length - 1] ?? 0) & 0xf;
   return String((h.readUInt32BE(o) & 0x7fffffff) % 1_000_000).padStart(6, "0");
 }

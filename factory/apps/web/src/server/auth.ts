@@ -3,7 +3,7 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { normalizeEmail } from "@yc/domain";
+import { normalizeEmail, requiresMfa } from "@yc/domain";
 import { db } from "./db";
 import { audit } from "./audit";
 import { DEFAULT_SETTINGS } from "./settings";
@@ -47,6 +47,8 @@ export const auth = betterAuth({
       teamId: { type: "string", required: false, input: false },
     },
   },
+  // Per-IP limit on sign-in (A-02 per-account lock is separate, in lockout.ts).
+  rateLimit: { customRules: { "/sign-in/email": { window: 60, max: 10 } } },
   plugins: [twoFactor({ issuer: "Yuval Control" })],
   hooks: {
     before: createAuthMiddleware(async (ctx) => {
@@ -82,6 +84,8 @@ export const auth = betterAuth({
         before: async (session) => {
           const user = await db.user.findUnique({ where: { id: session.userId } });
           if (!user || !user.active) return false; // TC-AUTH-08
+          // TC-AUTH-02: an MFA role gets no session at all until TOTP is set up and verified (see mfa-enrol.ts).
+          if (requiresMfa(user.role) && !user.twoFactorEnabled) throw new APIError("FORBIDDEN", { message: "MFA_ENROLMENT_REQUIRED" });
         },
       },
     },

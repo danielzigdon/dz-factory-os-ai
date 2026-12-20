@@ -20,17 +20,23 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
   test.beforeAll(async ({ browser }) => { ctx = await browser.newContext(); page = await ctx.newPage(); });
   test.afterAll(async () => { await ctx.close(); });
 
-  test("TC-AUTH-13: a manager must enrol TOTP before reaching the app", async () => {
+  test("TC-AUTH-02/13: a manager enrols TOTP before any session, then signs in with it", async () => {
     await passwordStep(page, MANAGER);
     await expect(page).toHaveURL(/\/mfa\/setup/);
     await page.goto("/leads");
-    await expect(page).toHaveURL(/\/mfa\/setup/); // every app route stays closed until enrolment
-    await page.getByLabel("סיסמה נוכחית").fill(PASSWORD);
+    await expect(page).toHaveURL(/\/login/); // no session was created
+    await page.goto("/mfa/setup");
+    await page.getByLabel("אימייל").fill(MANAGER);
+    await page.getByLabel("סיסמה").fill(PASSWORD);
     await page.getByRole("button", { name: "המשך" }).click();
     secret = (await page.locator("code").innerText()).trim();
     expect(secret).toMatch(/^[A-Z2-7]+=*$/);
     await page.getByLabel("קוד מהאפליקציה").fill(totp(secret));
     await page.getByRole("button", { name: "אימות והפעלה" }).click();
+    await expect(page.getByRole("status")).toContainText("האימות הדו־שלבי הופעל");
+    await passwordStep(page, MANAGER);
+    await page.getByLabel(/קוד אימות/).fill(totp(secret));
+    await page.getByRole("button", { name: "אימות" }).click();
     await expect(page.getByRole("heading", { name: "תיבת פניות" })).toBeVisible();
   });
 

@@ -15,6 +15,7 @@ export function LoginForm() {
     const r = await authClient.signIn.email({ email: String(fd.get("email")), password: String(fd.get("password")) });
     setBusy(false);
     if (r.error) {
+      if (r.error.message === "MFA_ENROLMENT_REQUIRED") return router.push("/mfa/setup");
       if (r.error.message === "ACCOUNT_LOCKED") return setError("החשבון ננעל זמנית לאחר ניסיונות שגויים. נסו שוב בעוד 15 דקות.");
       return setError(r.error.status === 429 ? "יותר מדי ניסיונות בזמן קצר. המתינו מעט ונסו שוב." : "פרטי הכניסה שגויים.");
     }

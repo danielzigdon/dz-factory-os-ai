@@ -42,6 +42,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@better-auth/utils':
+        specifier: 0.4.2
+        version: 0.4.2
       '@yc/db':
         specifier: workspace:*
         version: link:../../packages/db
