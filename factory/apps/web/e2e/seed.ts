@@ -1,7 +1,7 @@
 // Seeds the e2e database with fixed synthetic rows. Run by global-setup only.
 import { hashPassword } from "better-auth/crypto";
 import { createDb } from "@yc/db";
-import { LEAD, MANAGER, PASSWORD, SALES } from "./fixtures";
+import { LEAD, MANAGER, OPP, PASSWORD, SALES } from "./fixtures";
 import { assertDisposableDb } from "./db-guard";
 
 assertDisposableDb(process.env.DATABASE_URL ?? "");
@@ -28,6 +28,11 @@ async function main() {
   const dup = await mk("רון (דמו)", LEAD.dupNew, "+972501110002", new Date(t - 2_000));
   await db.leadDuplicate.create({ data: { leadId: dup.id, candidateLeadId: old.id, matchRule: "phone" } });
   await mk("גל (דמו)", LEAD.search, "+972501110003", new Date(t - 1_000));
+  // Two qualified leads with open opportunities for the quote flows (Phase 3).
+  for (const [company, owner, phone] of [[OPP.managed, ids.manager!, "+972501110004"], [OPP.sales, ids.sales!, "+972501110005"]] as const) {
+    const l = await db.lead.create({ data: { source: "email", sourceEventId: `e2e-${company}`, contactName: "יעל (דמו)", companyName: company, phoneNormalized: phone, status: "QUALIFIED", originalOwnerId: owner, customerSearchAt: new Date(t - 10_000), createdAt: new Date(t - 10_000) } });
+    await db.opportunity.create({ data: { leadId: l.id, source: "email", ownerId: owner } });
+  }
   await db.$disconnect();
 }
 main().catch((e) => { console.error(e); process.exit(1); });

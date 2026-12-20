@@ -30,6 +30,9 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
         <Pill>{LEAD_STATUS_LABEL[status] ?? status}</Pill>
         {lead.customerMatch !== "none" && <Pill tone="warn">{MATCH_LABEL[lead.customerMatch]}</Pill>}
       </div>
+      {lead.opportunity && (
+        <Card><Link className="underline" href={`/opportunities/${lead.opportunity.id}`}>מעבר להזדמנות ולהצעות המחיר</Link></Card>
+      )}
       {status === "MERGED" && lead.mergedIntoId && <Card><Link className="underline" href={`/leads/${lead.mergedIntoId}`}>הפנייה מוזגה. מעבר לפנייה המאוחדת</Link></Card>}
       <div className="grid gap-4 md:grid-cols-2">
         <Card className="space-y-2">

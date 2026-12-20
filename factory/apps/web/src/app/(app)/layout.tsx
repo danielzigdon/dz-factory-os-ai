@@ -12,6 +12,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const unread = await unreadCount(actor);
   const nav = [
     { href: "/dashboard", label: "לוח בקרה" }, { href: "/leads", label: "פניות" }, { href: "/tasks", label: "משימות" },
+    ...(grantFor(actor.role, "quotes", "read") ? [{ href: "/opportunities", label: "הזדמנויות" }] : []),
+    ...(grantFor(actor.role, "approvals", "decide") ? [{ href: "/approvals", label: "אישורים" }] : []),
     ...(grantFor(actor.role, "delegations", "create") ? [{ href: "/absence", label: "היעדרות" }] : []),
   ];
   return (
@@ -20,7 +22,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       <header className="flex flex-wrap items-center gap-3 border-b border-border bg-surface px-4 py-3">
         <Link href="/dashboard" className="text-lg font-bold">Yuval Control</Link>
         <DemoBadge />
-        <nav aria-label="ניווט ראשי" className="flex gap-3 text-sm">
+        <nav aria-label="ניווט ראשי" className="flex flex-wrap gap-x-3 text-sm">
           {nav.map((n) => <Link key={n.href} href={n.href} className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">{n.label}</Link>)}
         </nav>
         <div className="ms-auto flex items-center gap-3 text-sm">

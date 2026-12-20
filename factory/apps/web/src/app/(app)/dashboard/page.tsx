@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { requireActor } from "@/lib/session";
 import { getDashboard } from "@/server/dashboard";
+import { pendingApprovals, winRateBySource } from "@/server/quotes";
+import { grantFor } from "@yc/domain";
 import { SOURCE_LABEL } from "@/lib/labels";
 import { Card } from "@/components/ui";
 
@@ -19,6 +21,8 @@ export default async function DashboardPage() {
   const actor = await requireActor();
   const d = await getDashboard(actor);
   const max = Math.max(1, ...d.bySource.map((x) => x.count));
+  const [win, approvals] = await Promise.all([winRateBySource(actor), pendingApprovals(actor)]);
+  const canApprove = !!grantFor(actor.role, "approvals", "decide");
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">לוח בקרה</h1>
@@ -30,6 +34,7 @@ export default async function DashboardPage() {
         <Stat label="לבדיקת כפילות" value={d.review} href="/leads?f=review" tone="warn" />
         <Stat label="המשימות שלי" value={d.myTasks} href="/tasks" />
         <Stat label="משימות באיחור" value={d.overdueTasks} href="/tasks" tone="danger" />
+        {canApprove && <Stat label="הצעות ממתינות לאישור" value={approvals.length} href="/approvals" tone="warn" />}
       </div>
       <Card className="space-y-2">
         <h2 className="font-semibold">פניות לפי מקור, 30 ימים</h2>
@@ -40,6 +45,20 @@ export default async function DashboardPage() {
                 <span>{SOURCE_LABEL[s.source] ?? s.source}</span>
                 <span className="h-3 rounded-full bg-primary" style={{ width: `${(s.count / max) * 100}%` }} aria-hidden />
                 <span className="text-end">{s.count.toLocaleString("he-IL")}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+      <Card className="space-y-2">
+        <h2 className="font-semibold">שיעור זכייה לפי מקור</h2>
+        {win.length === 0 ? <p className="text-sm text-text-secondary">אין עדיין הזדמנויות סגורות.</p> : (
+          <ul className="space-y-2">
+            {win.map((w) => (
+              <li key={w.source} className="grid grid-cols-[6rem_1fr_7rem] items-center gap-2 text-sm">
+                <span>{SOURCE_LABEL[w.source] ?? w.source}</span>
+                <span className="h-3 rounded-full bg-success" style={{ width: `${w.rate}%` }} aria-hidden />
+                <span className="text-end">{w.rate}% ({w.won}/{w.won + w.lost})</span>
               </li>
             ))}
           </ul>

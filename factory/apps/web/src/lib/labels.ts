@@ -11,7 +11,16 @@ export const ERROR_LABEL: Record<string, string> = {
   INVALID_OWNER: "לא ניתן לשייך למשתמש זה.", INVALID_DEPUTY: "יש לבחור ממלא/ת מקום פעיל/ה.", ABSENCE_ACTIVE: "כבר מוגדרת היעדרות פעילה.",
   NO_ACTIVE_ABSENCE: "אין היעדרות פעילה.", END_IN_PAST: "מועד הסיום חייב להיות בעתיד.", ALREADY_DONE: "המשימה כבר הושלמה.", NOT_FOUND: "הרשומה לא נמצאה.", BOTH_HAVE_OPPORTUNITIES: "לשתי הפניות יש הזדמנות. יש לסגור אחת מהן לפני מיזוג.",
   OPPORTUNITY_CLOSED: "ההזדמנות סגורה.", READ_ONLY_PRIORITY_QUOTE: "הצעה מ-Priority לקריאה בלבד.", NOT_PENDING: "האישור כבר טופל.", STALE_VERSION: "קיימת גרסה חדשה יותר להצעה.",
-  LOST_REASON_REQUIRED: "יש לבחור סיבת הפסד.", INVALID_QTY: "כמות לא תקינה.", INVALID_SQM: "שטח לא תקין.", INVALID_DISCOUNT: "הנחה לא תקינה.", NO_LINES: "יש להוסיף לפחות שורה אחת.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.",
+  LOST_REASON_REQUIRED: "יש לבחור סיבת הפסד.", INVALID_QTY: "כמות לא תקינה.", INVALID_SQM: "שטח לא תקין.", INVALID_DISCOUNT: "הנחה לא תקינה.", NO_LINES: "יש להוסיף לפחות שורה אחת.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.", INVALID_LINES: "יש לבדוק את שורות ההצעה: פריט, כמות ושטח חייבים להיות תקינים.",
 };
 export const fmtDate = (d: Date | string | null | undefined) =>
   d ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(new Date(d)) : "—";
+
+export const APPROVAL_REASON_LABEL: Record<string, string> = {
+  discount: "הנחה מעל 10%", margin: "רווחיות מתחת ל-25%", total: "סכום לפני מע\"מ מעל ₪50,000", cost_confidence: "ודאות עלות לא גבוהה",
+};
+export const CONFIDENCE_LABEL: Record<string, string> = { high: "ודאות עלות גבוהה", medium: "ודאות עלות בינונית", low: "ודאות עלות נמוכה (שטח משוער)" };
+export const COMPLEXITY_LABEL: Record<string, string> = { simple: "פשוט", medium: "בינוני", complex: "מורכב" };
+/** Money is integer agorot everywhere. */
+export const fmtMoney = (agorot: number | null | undefined) =>
+  agorot == null ? "—" : new Intl.NumberFormat("he-IL", { style: "currency", currency: "ILS", minimumFractionDigits: 2 }).format(agorot / 100);

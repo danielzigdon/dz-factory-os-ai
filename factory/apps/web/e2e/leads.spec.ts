@@ -1,6 +1,6 @@
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { LEAD, MANAGER, PASSWORD, SALES } from "./fixtures";
+import { LEAD, MANAGER, OPP, PASSWORD, SALES } from "./fixtures";
 import { totp } from "./totp";
 
 let secret = "";
@@ -14,6 +14,7 @@ async function passwordStep(page: Page, email: string) {
   await page.getByLabel("סיסמה").fill(PASSWORD);
   await page.getByRole("button", { name: "כניסה" }).click();
 }
+const rx = (s: string) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
 const card = (page: Page, name: string) => page.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
 
 test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
@@ -160,6 +161,66 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await expect(card(page, LEAD.dupOld).getByText("מנהלת (דמו)")).toBeVisible();
   });
 
+  test("S05/AC3.3: a discounted quote needs approval; manager approves, sends, customer accepts → sync pending, WON", async () => {
+    await page.goto("/opportunities");
+    await page.getByRole("link", { name: rx(OPP.managed) }).click();
+    await expect(page.getByRole("heading", { level: 1, name: OPP.managed })).toBeVisible();
+    await expect(page.getByText(/טבלת מחירים סינתטית/)).toBeVisible();
+    await page.getByLabel("שורה 1: פריט").fill("קורות פלדה (דמו)");
+    await page.getByLabel("שורה 1: כמות").fill("20");
+    await page.getByLabel("שורה 1: מ״ר לחלק").fill("2");
+    await page.getByLabel("שורה 1: הנחה").fill("15");
+    // 40 m² × ₪65 = ₪2,600, 15% off = ₪2,210 before VAT.
+    await expect(page.getByText(/2,210\.00/).first()).toBeVisible();
+    await expect(page.getByText(/נדרש אישור מנהל: הנחה מעל 10%/)).toBeVisible();
+    await page.getByRole("button", { name: "יצירת הצעה" }).click();
+    await expect(page.getByRole("button", { name: "הגשה לאישור" })).toBeVisible();
+    await page.getByRole("button", { name: "הגשה לאישור" }).click();
+    await expect(page.getByText(/ממתינה לאישור מנהל: הנחה מעל 10%/)).toBeVisible();
+    await page.getByRole("navigation", { name: "ניווט ראשי" }).getByRole("link", { name: "אישורים" }).click();
+    await page.getByRole("button", { name: rx(`אישור: ${OPP.managed}`) }).click();
+    await expect(page.getByText("אין הצעות שממתינות לאישור.")).toBeVisible();
+    await page.goto("/opportunities");
+    await page.getByRole("link", { name: rx(OPP.managed) }).click();
+    await expect(page.getByText("אושרה פנימית")).toBeVisible();
+    await expect(page.getByText("נעולה", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "סימון: נשלחה ללקוח" }).click();
+    await page.getByRole("button", { name: "הלקוח אישר" }).click();
+    await expect(page.getByText("ממתינה לסנכרון", { exact: true })).toBeVisible();
+    await expect(page.getByText("נסגר בהצלחה")).toBeVisible();
+    await page.goto("/dashboard");
+    await expect(page.getByText(/100% \(1\/1\)/)).toBeVisible();
+  });
+
+  test("A-07 in the UI: sales sees totals but no margin, and has no approvals screen", async ({ browser }) => {
+    const sctx = await browser.newContext();
+    const sp = await sctx.newPage();
+    await passwordStep(sp, SALES);
+    await expect(sp.getByRole("heading", { name: "תיבת פניות" })).toBeVisible();
+    await expect(sp.getByRole("navigation", { name: "ניווט ראשי" }).getByRole("link", { name: "אישורים" })).toHaveCount(0);
+    await sp.goto("/opportunities");
+    await expect(sp.getByRole("link", { name: rx(OPP.managed) })).toHaveCount(0);
+    await sp.getByRole("link", { name: rx(OPP.sales) }).click();
+    await sp.getByLabel("שורה 1: פריט").fill("מעקות (דמו)");
+    await sp.getByLabel("שורה 1: כמות").fill("10");
+    await expect(sp.getByText("סה״כ לתשלום")).toBeVisible();
+    await expect(sp.getByText(/ודאות עלות נמוכה/)).toBeVisible();
+    await expect(sp.getByText("רווחיות משוערת")).toHaveCount(0);
+    const r = await sp.goto("/approvals");
+    expect(r?.status()).toBe(404);
+    await sctx.close();
+  });
+
+  test("AC3.4: marking a loss requires a reason", async () => {
+    await page.goto("/opportunities");
+    await page.getByRole("link", { name: rx(OPP.sales) }).click();
+    await page.getByRole("button", { name: "סימון הפסד" }).click();
+    await page.getByLabel("סיבת הפסד").selectOption({ label: "זמן אספקה" });
+    await page.getByRole("button", { name: "אישור הפסד" }).click();
+    await expect(page.getByText("סיבת הפסד: זמן אספקה")).toBeVisible();
+    await expect(page.getByText("הפסד", { exact: true })).toBeVisible();
+  });
+
   for (const width of [320, 390, 768, 1440]) {
     test(`axe: no serious violations at ${width}px`, async ({ browser }) => {
       const anonCtx = await browser.newContext({ viewport: { width, height: 900 } });
@@ -177,7 +238,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/lead-${width}.png`, fullPage: true });
       const detail = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
       const more = [];
-      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence"]) {
+      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence", "/opportunities", "/approvals"]) {
         await page.goto(path);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/${path.slice(1)}-${width}.png`, fullPage: true });
@@ -187,6 +248,12 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
         await page.getByRole("link", { name: LEAD.plain }).click();
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       }
+      await page.goto("/opportunities");
+      await page.getByRole("link", { name: rx(OPP.managed) }).click();
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/opportunity-${width}.png`, fullPage: true });
+      more.push(...(await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth), "overflow on opportunity").toBe(false);
       const bad = [...login.violations, ...inbox.violations, ...detail.violations, ...more].filter((v) => v.impact === "serious" || v.impact === "critical");
       expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);

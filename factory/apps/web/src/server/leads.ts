@@ -65,6 +65,7 @@ export async function getLead(actor: Actor, leadId: string) {
       duplicates: { where: { resolution: "pending" } },
       tasks: { orderBy: { createdAt: "desc" } },
       interactions: { orderBy: { at: "desc" } },
+      opportunity: { select: { id: true, stage: true } },
     },
   });
   return redactSensitive(lead, actor.role);

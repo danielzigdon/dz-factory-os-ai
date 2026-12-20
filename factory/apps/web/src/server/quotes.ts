@@ -56,6 +56,12 @@ async function writeVersion(tx: Tx, quoteId: string, version: number, lines: Lin
   return { v, calc };
 }
 
+/** Live calculation for the editor; nothing is stored. Cost and margin are redacted by role like every read. */
+export function previewQuote(actor: Actor, lines: LineInput[]) {
+  if (!grantFor(actor.role, "quotes", "create") && !grantFor(actor.role, "quotes", "update")) throw forbidden();
+  return redactSensitive(parseLines(lines), actor.role);
+}
+
 /** S05: a new internal quote (version 1, DRAFT) on an opportunity. */
 export async function createQuote(actor: Actor, opportunityId: string, lines: LineInput[], validUntil: Date | null) {
   const opp = await loadOpportunity(actor, opportunityId, "create");
