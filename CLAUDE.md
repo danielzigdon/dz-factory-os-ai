@@ -678,3 +678,13 @@ Checks on the code result with Node 22, local PostgreSQL and Chromium
 - Playwright checked RTL screens and axe at 320, 390, 768 and 1440 pixels. Local Lighthouse on the authenticated dashboard scored performance 96, accessibility 100, best practices 100 and SEO 60. SEO was reduced by the non-crawlable authenticated page. Desktop and mobile floor screenshots were inspected.
 
 Business decisions, hosted verification and actual equipment validation remain open. Keep the existing gates for real data, Priority, Production, protection and secrets.
+
+### 2026-12-20 — Claude review of 2a2c9ca (BUILD-P5/P6)
+- Claude built a parallel Phase 5 at the same time; ChatGPT's push came first, so ChatGPT's version was kept (no force-push). Claude's version is kept outside the repo for reference only (project files `factory-build/claude-p5-floor-f61c44a.patch`).
+- Independent re-run on a clean local database: domain 93/93, integration 9/9, web 116/116, typecheck/lint/build clean, full Playwright incl. acceptance 75/75 before the fixes.
+- **Two spec gaps fixed (this commit):**
+  1. TC-SCAN-04 / doc 26 §11.1.4 — a lost reply crashed the floor form. Now it shows "לא ידוע אם נשמר", keeps the typed values, and "בדיקה חוזרת" re-sends the exact same request (same requestId), so it is recorded once. Fields clear only after the server confirms.
+  2. TC-SCAN-14 — the TV stale state hid the time of the last good update. It now reads "הנתונים אינם עדכניים · עדכון אחרון HH:MM…"; 401/403 still shows "ההרשאה פגה.".
+- New UI tests in `e2e/floor.spec.ts` for both. After the fixes: unit 218/218, full Playwright **77/77**, typecheck/lint/build clean.
+- Note (low, deployment-dependent): the sign-in limiter keys on the first `x-forwarded-for` value. Safe on Vercel (the platform sets it); on any other host a client could rotate it. Keep factory hosting on Vercel or trust only the proxy's header.
+- **BUILD-P5 · REVIEWED by Claude (VERIFIED with the fixes above).** BUILD-P6 hosted Preview stays BLOCKED on an approved hosted PostgreSQL (account action → Daniel).

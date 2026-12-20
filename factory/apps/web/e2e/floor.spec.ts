@@ -72,6 +72,41 @@ test.describe.serial("floor and stock workflow", () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     }
   });
+  test("TC-SCAN-04 in the UI: a lost reply says 'not known' and the re-check sends the same request once", async ({ page }) => {
+    await login(page, "floor@e2e.test");
+    await page.goto(unitUrl);
+    await page.getByRole("link", { name: /^FU-/ }).first().click(); // the parent is split; use a child
+    const form = page.locator("section").filter({ has: page.getByRole("heading", { name: "שיוך נשא" }) });
+    await form.getByLabel("מזהה נשא").fill("CART-E2E-1");
+    let dropped = false;
+    await page.route("**/floor/unit/**", async (route) => {
+      if (route.request().method() === "POST" && !dropped) {
+        dropped = true;
+        await route.fetch(); // the server records the assignment
+        await route.abort("failed"); // the reply never arrives
+        return;
+      }
+      await route.continue();
+    });
+    await form.getByRole("button", { name: "אישור שיוך" }).click();
+    await expect(form.getByRole("alert").filter({ hasText: "לא ידוע אם נשמר" })).toBeVisible();
+    await page.unroute("**/floor/unit/**");
+    await form.getByRole("button", { name: "בדיקה חוזרת" }).click();
+    await expect(form.getByRole("status").filter({ hasText: "השרת אישר" })).toBeVisible();
+    await page.reload();
+    await expect(page.getByRole("listitem").filter({ hasText: "assign_carrier" })).toHaveCount(1);
+  });
+  test("TC-SCAN-14 in the UI: the TV keeps the last update time when its source drops", async ({ page }) => {
+    await page.clock.install();
+    await login(page, "tv@e2e.test");
+    await expect(page.getByText(/עדכון אחרון/)).toBeVisible();
+    await page.route("**/api/board", (r) => r.abort("failed"));
+    await page.clock.runFor(16_000);
+    await expect(page.getByRole("status").filter({ hasText: /אינם עדכניים · עדכון אחרון/ })).toBeVisible();
+    await page.route("**/api/board", (r) => r.fulfill({ status: 401, json: { error: "UNAUTHORIZED" } }));
+    await page.clock.runFor(16_000);
+    await expect(page.getByRole("status").filter({ hasText: "ההרשאה פגה." })).toBeVisible();
+  });
   test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {
     test.setTimeout(180_000);
     await login(page, "floor@e2e.test");
