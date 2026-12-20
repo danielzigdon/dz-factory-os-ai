@@ -206,8 +206,12 @@ model Lead {
   duplicates      LeadDuplicate[] @relation("dupLead")
   tasks           ActivityTask[]
   interactions    Interaction[]
+  slaTimers       SlaTimer[]
 
   @@unique([source, sourceEventId])
+  @@index([status, createdAt])
+  @@index([originalOwnerId])
+  @@index([actingOwnerId])
   @@index([status])
   @@index([businessId])
   @@index([phoneNormalized])
@@ -320,4 +324,65 @@ model RateLimitHit {
 
   @@index([key, at])
   @@map("rate_limit_hits")
+}
+
+// ---- Sprint 2: A-09 ownership, absence and SLA ----
+
+model BusinessHour {
+  weekday Int    @id // 0 = Sunday
+  start   String // "HH:mm" Asia/Jerusalem
+  end     String
+
+  @@map("business_calendar")
+}
+
+model Holiday {
+  date String @id // YYYY-MM-DD
+  name String
+
+  @@map("business_holidays")
+}
+
+model Delegation {
+  id            String    @id @default(uuid()) @db.Uuid
+  managerId     String    @map("manager_id") @db.Uuid
+  deputyId      String    @map("deputy_id") @db.Uuid
+  manualEnabled Boolean   @default(true) @map("manual_enabled")
+  startAt       DateTime  @map("start_at") @db.Timestamptz
+  endAt         DateTime? @map("end_at") @db.Timestamptz
+  endedAt       DateTime? @map("ended_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  @@index([managerId, endedAt])
+  @@map("delegations")
+}
+
+model OwnershipTransfer {
+  id              String    @id @default(uuid()) @db.Uuid
+  leadId          String    @map("lead_id") @db.Uuid
+  originalOwnerId String?   @map("original_owner_id") @db.Uuid
+  actingOwnerId   String    @map("acting_owner_id") @db.Uuid
+  transferredAt   DateTime  @default(now()) @map("transferred_at") @db.Timestamptz
+  reason          String // manual_absence | sla_auto
+  delegationId    String?   @map("delegation_id") @db.Uuid
+  eventId         String    @unique @map("event_id")
+  returnedAt      DateTime? @map("returned_at") @db.Timestamptz
+
+  @@index([leadId, returnedAt])
+  @@index([delegationId])
+  @@map("ownership_transfers")
+}
+
+model SlaTimer {
+  id      String   @id @default(uuid()) @db.Uuid
+  leadId  String   @map("lead_id") @db.Uuid
+  level   String // L1 | L2
+  cycle   Int      @default(1)
+  dueAt   DateTime @map("due_at") @db.Timestamptz
+  firedAt DateTime @default(now()) @map("fired_at") @db.Timestamptz
+
+  lead    Lead     @relation(fields: [leadId], references: [id])
+
+  @@unique([leadId, level, cycle])
+  @@map("sla_timers")
 }

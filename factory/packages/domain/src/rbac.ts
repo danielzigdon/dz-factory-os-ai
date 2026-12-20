@@ -11,7 +11,7 @@ export type Role = (typeof ROLES)[number];
 export type Scope = "own" | "team" | "all";
 export type Action = "read" | "create" | "update" | "assign" | "merge" | "link" | "write" | "invite" | "approve" | "decide" | "deactivate" | "export";
 export type Resource =
-  | "leads" | "customers" | "tasks" | "interactions" | "users" | "settings" | "audit"
+  | "leads" | "customers" | "tasks" | "interactions" | "users" | "settings" | "audit" | "delegations"
   | "quotes" | "approvals" | "supplier_prices" | "price_lists" | "margin" | "cost"
   | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board";
 
@@ -32,6 +32,7 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("users", ["read", "invite", "update", "deactivate"], "all"),
     ...g("settings", ["read", "write"], "all"),
     ...g("audit", ["read"], "all"),
+    ...g("delegations", ["read", "create", "update"], "own"), // A-09 manual absence
     ...g("quotes", ["read", "create", "update", "approve"], "all"),
     ...g("approvals", ["read", "decide"], "all"),
     ...g("supplier_prices", ["read", "write"], "all"),
