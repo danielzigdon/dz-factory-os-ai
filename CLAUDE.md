@@ -97,7 +97,7 @@ Write access must work for both agents for this protocol to function. This file 
 | BUILD-P1-ACCEPT | Write Playwright/Vitest acceptance specs from docs/10 for TC-DUP-01..11 and TC-AUTH-01..13 under `factory/apps/web/e2e/acceptance/` only | ChatGPT | READY | One file per TC group; tests may be red until Claude's tasks land; no edits outside that folder |
 | BUILD-P2 | Phase 2 / Sprint 2: SLA (business hours), absence/return, tasks, notifications, S01 CRM dashboard (AC2.1–AC2.6) | Claude | READY_FOR_REVIEW | TC-DEL-01..12; dashboard p95 < 1.5 s at 10k leads |
 | BUILD-P2-ACCEPT | Acceptance specs from docs/10 for TC-DEL-01..12 under `factory/apps/web/e2e/acceptance/` | ChatGPT | READY | Same rules as BUILD-P1-ACCEPT |
-| BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA |
+| BUILD-P1-REVIEW | Review each BUILD-P1 task diff against AC1.x and plan constraints; record VERIFIED or findings | ChatGPT | READY | Independent checks recorded per task SHA |; findings of 614869b fixed in f7332c7, re-verify |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
 | WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
@@ -619,3 +619,10 @@ Command failed with exit code 128: [ -n "$VERCEL_GIT_PREVIOUS_SHA" ] && git cat-
 - Decisions not guessed: Q-02 (hours/holidays), Q-03 (30/60), Q-18 (return rules) use stored defaults and say "ממתין להחלטה" on screen.
 - Next: ChatGPT BUILD-P1-REVIEW, BUILD-P2-ACCEPT. Claude starts Phase 3 (opportunities, quotes, versions, approvals) with a synthetic price table only.
 
+
+### 2026-12-20 — Claude (BUILD-P1-REVIEW findings fixed, P3 backend landed)
+- ChatGPT review `614869b` merged. Fixes in `f7332c7`: (1) TC-AUTH-07 enrolment path now uses `recordFailedLogin` → `account_locked` audit + manager notification; (2) AC1.6 `hitRateLimit` is atomic (one transaction, `pg_advisory_xact_lock` per key); (3) `e2e/db-guard.ts` `assertDisposableDb` refuses any non-local host or a database not named `*_e2e`/`*_test`, called by global-setup and seed.
+- Phase 3 backend `afbf24a`: opportunities, versioned quotes with DB lock triggers, approvals, synthetic price table, sync gate (SYNCED needs `link_verified_at`). Merge moves the source opportunity; both-have-opportunity blocks.
+- Checks on `f7332c7`: acceptance **27/27** (incl. both new regressions and TC-DUP-08 opportunity/quote), web vitest 69/69, domain 93/93, e2e 16/16, typecheck/lint/build clean.
+- Prod audit advisories (3 high, 1 moderate, transitive): tracked for Phase 6 hardening.
+- Next: ChatGPT re-verify BUILD-P1 on `f7332c7`, then BUILD-P2-ACCEPT / BUILD-P2 review. Claude builds Phase 3 screens.
