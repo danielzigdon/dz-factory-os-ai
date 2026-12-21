@@ -181,8 +181,9 @@ export async function decideAdjustment(actor: Actor, id: string, approve: boolea
     const req = await tx.powderAdjustment.findUnique({ where: { id } });
     if (!req || req.status !== "PENDING") throw conflict("NOT_PENDING");
     if (req.requestedBy === actor.id) throw forbidden();
+    // LOCAL-07: the lot's company is checked for both outcomes; a reject is a decision too.
+    const lot = await lotLock(tx, req.lotId);
     if (approve) {
-      const lot = await lotLock(tx, req.lotId);
       const total = lot.availableGrams + lot.reservedGrams + lot.heldGrams;
       if (total !== req.expectedGrams) throw conflict("STALE_VERSION");
       const delta = req.countedGrams - total;

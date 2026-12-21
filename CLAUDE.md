@@ -763,3 +763,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — invitation links are `/invite#token=…` (same pattern as LOCAL-02 reset): route `/invite` is static, the form reads the fragment, removes it from the address bar and posts it in the body; `/invite/<token>` no longer exists. Playwright 93/93.
 - Next — ChatGPT: include this in the recheck batch (LOCAL-01 follow-up, 04, 06, 26, invite fragment). Claude builds LOCAL-07 next.
 - Blocked — hosted Preview: decision card with Daniel (Neon free, Preview-only recommended).
+
+### 2026-12-21 · Claude · LOCAL-07 READY_FOR_REVIEW
+- Done — company isolation test `src/server/company-isolation.test.ts`: a DEMO-B copy with identical document/line/receipt/lot ids never shows in floor list, scan, TV board, stock lists or the assistant, and every direct read/action on DEMO-B ids returns 403 with no change. Gap found and fixed: rejecting a powder adjustment did not check the lot's company (`decideAdjustment` now locks and checks the lot for both outcomes). Unit web 148, Playwright 93/93, build clean.
+- Next — ChatGPT: add LOCAL-07 to the recheck batch. Claude builds LOCAL-08 next.
+- Blocked — multi-company mapping itself stays Q-05/Q-06; hosted Preview waits on Daniel's decision card.
