@@ -44,3 +44,7 @@ export const SCAN_NOTE_LABEL: Record<string, string> = {
   EICAR: "זוהה קובץ בדיקת נוזקה", PDF_ACTIVE_CONTENT: "PDF עם תוכן פעיל (סקריפט, הפעלה או קובץ מוטמע)",
   PDF_DAMAGED: "PDF פגום", IMAGE_DAMAGED: "תמונה פגומה",
 };
+export const ACTUAL_GAP_LABEL: Record<string, string> = {
+  NO_LINES: "אין שורות הזמנה", NOT_BILLED: "טרם חויב", PARTIAL_BILLING: "חיוב חלקי, אינו רווח מאומת",
+  NO_APPROVED_COST: "אין עלות מאושרת", COST_FOR_OLD_VERSION: "העלות המאושרת שייכת לגרסה קודמת של ההזמנה",
+};

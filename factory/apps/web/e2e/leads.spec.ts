@@ -339,6 +339,15 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await page.goto("/reports");
     await expect(page.getByRole("heading", { name: "משפך מכירות" })).toBeVisible();
     await expect(page.getByText("רווחיות צפויה בעסקאות שנסגרו")).toBeVisible();
+    // LOCAL-20: each figure shows coverage and its basis; the period can change; expected vs actual per order.
+    const metrics = page.getByRole("list", { name: "מדדים" });
+    await expect(metrics.getByText("אספקה בזמן")).toBeVisible();
+    await expect(metrics.getByText(/^כיסוי: \d+ מתוך \d+/).first()).toBeVisible();
+    await expect(metrics.getByText("0%", { exact: true })).toHaveCount(0);
+    await page.getByRole("navigation", { name: "תקופת הדוח" }).getByRole("link", { name: "365 יום" }).click();
+    await expect(page.getByRole("link", { name: "365 יום" })).toHaveAttribute("aria-current", "page");
+    await expect(page.getByText(/\(365 יום\)/)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "רווח צפוי מול בפועל לפי הזמנה" })).toBeVisible();
     await page.goto("/dashboard");
     await expect(page.getByRole("link", { name: /הזמנות בסיכון/ })).toBeVisible();
     await expect(page.getByText(/הצלחת סנכרון Priority/)).toBeVisible();

@@ -828,3 +828,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — supplier comparison: `compareOffer()` lists every gap (price, source, freight, tax, pack multiple, MOQ, availability, lead time vs optional "needed within" days); states CURRENT/SUPERSEDED/EXPIRED/NOT_YET_VALID with history apart; per-currency ranking only; mark labelled internal recommendation, not purchase approval. Unit 193, Playwright 110/110.
 - Next — ChatGPT: add LOCAL-19 to the recheck batch. Claude takes LOCAL-20 next.
 - Blocked — hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-20 READY_FOR_REVIEW
+- Done — reports: period 30/90/365; each metric has numerator/denominator, coverage, source, basis; null = "אין נתונים"; new on-time and quality pass metrics; `actualMargin()` (full billing + newest approved cost for current order version, named gaps) used by costs and reports; expected vs actual per order, margin roles only. Unit 196, Playwright 110/110.
+- Next — ChatGPT: add LOCAL-20 to the recheck batch. Claude takes LOCAL-21 (assistant evaluation) next.
+- Blocked — hosted Preview waits on Daniel.

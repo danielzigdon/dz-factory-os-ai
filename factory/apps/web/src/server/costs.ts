@@ -44,6 +44,29 @@ export async function decideCostSheet(actor: Actor, id: string, approve: boolean
     return result;
   });
 }
+type SheetLite = { id: string; version: number; status: string; sourceHash: string; total: number };
+type OrderLite = { payloadHash: string; lines: { qty: number; invoicedQty: number }[]; invoices: { total: number }[]; costSheets: SheetLite[] };
+export type ActualGap = "NO_LINES" | "NOT_BILLED" | "PARTIAL_BILLING" | "NO_APPROVED_COST" | "COST_FOR_OLD_VERSION";
+/**
+ * LOCAL-20: actual margin only from a fully billed order and the newest approved cost sheet made for the order's
+ * current version. Partial billing is never a verified margin, and a missing cost is never zero.
+ */
+export function actualMargin(o: OrderLite) {
+  const sheets = [...o.costSheets].sort((a, b) => b.version - a.version);
+  const approved = sheets.find((x) => x.status === "APPROVED") ?? null;
+  const pending = sheets.some((x) => x.status === "REVIEW" && (!approved || x.version > approved.version));
+  const billedRevenue = o.invoices.reduce((sum, i) => sum + i.total, 0);
+  let gap: ActualGap | null = null;
+  if (!o.lines.length) gap = "NO_LINES";
+  else if (!o.invoices.length || o.lines.every((l) => l.invoicedQty === 0)) gap = "NOT_BILLED";
+  else if (o.lines.some((l) => l.qty <= 0 || l.invoicedQty < l.qty)) gap = "PARTIAL_BILLING";
+  else if (!approved) gap = "NO_APPROVED_COST";
+  else if (approved.sourceHash !== o.payloadHash) gap = "COST_FOR_OLD_VERSION";
+  const revenue = gap ? null : billedRevenue;
+  const margin = !gap && revenue! > 0 ? Math.round((revenue! - approved!.total) / revenue! * 1000) / 10 : null;
+  return { approved, pending, billedRevenue, revenue, margin, gap };
+}
+
 export async function costOverview(actor: Actor) {
   authorize(actor, "cost", "read");
   authorize(actor, "orders", "read");
@@ -54,12 +77,10 @@ export async function costOverview(actor: Actor) {
   return orders.map((o) => {
     const sheet = o.costSheets[0] ?? null;
     const expected = (o.quote?.versions[0]?.snapshot as { estimatedCost?: number } | undefined)?.estimatedCost ?? null;
-    const billed = o.lines.length > 0 && o.lines.every((l) => l.qty > 0 && l.invoicedQty >= l.qty) && o.invoices.length > 0;
-    const revenue = billed ? o.invoices.reduce((sum, i) => sum + i.total, 0) : null;
-    const current = sheet?.status === "APPROVED" && sheet.sourceHash === o.payloadHash;
-    const margin = current && revenue !== null && revenue > 0 ? Math.round((revenue - sheet!.total) / revenue * 1000) / 10 : null;
-    return { id: o.id, orderNo: o.priorityOrderId, expected, sheet, current,
-      revenue, margin: actor.role && authorizeMargin(actor) ? margin : null };
+    const a = actualMargin(o);
+    const current = !!a.approved && a.approved.sourceHash === o.payloadHash;
+    return { id: o.id, orderNo: o.priorityOrderId, expected, sheet, current, approvedVersion: a.approved?.version ?? null,
+      revenue: a.revenue, gap: a.gap, margin: authorizeMargin(actor) ? a.margin : null };
   });
 }
 import { grantFor } from "@yc/domain";

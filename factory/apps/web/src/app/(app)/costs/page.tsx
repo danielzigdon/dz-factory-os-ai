@@ -4,7 +4,7 @@ import { requireActor } from "@/lib/session";
 import { COST_CATEGORIES, costOverview, type CostEntry } from "@/server/costs";
 import { Card, Pill, input } from "@/components/ui";
 import { ReauthField } from "@/components/reauth-field";
-import { fmtMoney } from "@/lib/labels";
+import { ACTUAL_GAP_LABEL, fmtMoney } from "@/lib/labels";
 import { MutationForm } from "../floor-form";
 import { submitCost, decideCost } from "./actions";
 
@@ -32,7 +32,7 @@ export default async function CostsPage() {
       <p>עלות צפויה {r.expected === null ? "לא אומת" : fmtMoney(r.expected)}</p>
       <p>עלות בפועל {r.sheet ? fmtMoney(r.sheet.total) : "לא אומת"} {r.sheet && <Pill>{r.sheet.status} · v{r.sheet.version}</Pill>}</p>
       {r.sheet && !r.current && <p className="text-warning">העלות טרם אושרה לגרסת ההזמנה הנוכחית.</p>}
-      {grantFor(actor.role, "margin", "read") && <p>רווחיות בפועל {r.margin === null ? "לא אומתה" : r.margin + "%"}</p>}
+      {grantFor(actor.role, "margin", "read") && <p>רווחיות בפועל {r.margin === null ? `לא אומתה${r.gap ? ` (${ACTUAL_GAP_LABEL[r.gap]})` : ""}` : r.margin + "%"}{r.approvedVersion && ` · לפי עלות מאושרת v${r.approvedVersion}`}</p>}
       {r.sheet && <ul className="text-sm">{(r.sheet.entries as unknown as CostEntry[]).map((e) => <li key={e.category}>{LABEL[e.category]} · {fmtMoney(e.amount)} · {e.source}</li>)}</ul>}
       {approve && r.sheet?.status === "REVIEW" && <MutationForm action={decideCost} label="שמירת החלטה">
         <input type="hidden" name="id" value={r.sheet.id} />
