@@ -26,6 +26,8 @@ export default defineConfig({
       BETTER_AUTH_SECRET: "e2e-only-synthetic-secret-not-for-use-anywhere-0123456789",
       INTAKE_HMAC_SECRET: "e2e-only-intake-secret",
       PRIORITY_MODE: "mock",
+      // LOCAL-26: the harness sets X-Forwarded-For per user, standing in for a trusted proxy.
+      TRUSTED_IP_HEADER: "x-forwarded-for",
     },
   },
 });

@@ -1,6 +1,5 @@
 "use server";
 import { revalidatePath } from "next/cache";
-import { headers } from "next/headers";
 import { z } from "zod";
 import { requireActor } from "@/lib/session";
 import { HttpError } from "@/server/errors";
@@ -8,6 +7,7 @@ import { authorize } from "@/server/actor";
 import { requireReauthentication } from "@/server/reauth";
 import { requestRetry, requestSync } from "@/server/integration";
 import { addSupplierPrice } from "@/server/suppliers";
+import { appBaseUrl } from "@/server/trusted-ip";
 import { createInvitation, changeUserRole, deactivateUser } from "@/server/users";
 import { zonedTime } from "@yc/domain";
 import { setExternalDocument } from "@/server/quotes";
@@ -75,10 +75,8 @@ export async function inviteAction(_: OpsResult, fd: FormData): Promise<OpsResul
     authorize(a, "users", "invite");
     await requireReauthentication(a, s(fd, "reauthCode"), "user.invite");
     const { token } = await createInvitation(a, s(fd, "email"), s(fd, "role"));
-    const h = await headers();
-    const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host") ?? "localhost"}`;
     revalidatePath("/users");
-    return { ok: true, link: `${origin}/invite/${token}` };
+    return { ok: true, link: `${appBaseUrl()}/invite/${token}` };
   } catch (e) {
     if (e instanceof HttpError) return { error: e.code };
     throw e;

@@ -10,6 +10,7 @@ import { recordLoginAttempt, recordFailedLogin, isLocked } from "./lockout";
 import { isLeakedPassword } from "./passwords";
 import { sealOutbox } from "./outbox";
 import { hitRateLimit } from "./ratelimit";
+import { clientIp, trustedIpHeaders } from "./trusted-ip";
 
 const HOUR = 60 * 60;
 
@@ -30,6 +31,8 @@ export const auth = betterAuth({
   advanced: {
     database: { generateId: "uuid" },
     cookiePrefix: "yc",
+    // LOCAL-26: only a deployment-named (or platform) header identifies the client for rate limits.
+    ipAddress: { ipAddressHeaders: trustedIpHeaders() },
     defaultCookieAttributes: { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" },
   },
   emailAndPassword: {
@@ -85,7 +88,7 @@ export const auth = betterAuth({
       const returned = ctx.context.returned;
       const failed = returned instanceof APIError;
       if (failed && (returned as APIError).message === "ACCOUNT_LOCKED") return;
-      const ip = ctx.request?.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? null;
+      const ip = ctx.request ? clientIp(ctx.request.headers) : null;
       if (failed) await recordFailedLogin(email, ip);
       else await recordLoginAttempt(email, ip, true);
     }),
