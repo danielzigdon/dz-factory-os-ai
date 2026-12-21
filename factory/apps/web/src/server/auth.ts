@@ -13,6 +13,15 @@ import { hitRateLimit } from "./ratelimit";
 
 const HOUR = 60 * 60;
 
+/**
+ * LOCAL-02 review: the token travels only in the URL fragment, which browsers never send to a server, so it
+ * cannot reach HTTP paths, queries or request logs. The reset screen reads it and posts it in the request body.
+ */
+function resetLink(token: string) {
+  const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
+  return `${base}/reset-password#token=${encodeURIComponent(token)}`;
+}
+
 export const auth = betterAuth({
   appName: "Yuval Control",
   secret: process.env.BETTER_AUTH_SECRET,
@@ -30,13 +39,13 @@ export const auth = betterAuth({
     maxPasswordLength: 128,
     revokeSessionsOnPasswordReset: true, // TC-AUTH-06
     resetPasswordTokenExpiresIn: DEFAULT_SETTINGS["auth.reset_ttl_minutes"] * 60,
-    async sendResetPassword({ user, url }) {
+    async sendResetPassword({ user, token }) {
       // LOCAL-02: at most 3 messages per address per hour. Over the limit nothing is queued, and the caller
       // still gets the same answer, so the limit does not reveal whether the address exists.
       if (!(await hitRateLimit(`reset-mail:${user.id}`, 3, HOUR * 1000))) return;
       // No external sending in the synthetic environment: queue a sealed outbox message (no link in clear).
       await db.notification.create({
-        data: { userId: user.id, eventId: `reset:${user.id}:${Date.now()}`, channel: "outbox", body: await sealOutbox(url) },
+        data: { userId: user.id, eventId: `reset:${user.id}:${Date.now()}`, channel: "outbox", body: await sealOutbox(resetLink(token)) },
       });
     },
   },

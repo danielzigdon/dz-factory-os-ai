@@ -4,7 +4,7 @@ import { ROLES } from "@yc/domain";
 import { ReauthField } from "@/components/reauth-field";
 import { ERROR_LABEL, ROLE_LABEL } from "@/lib/labels";
 import { btnGhost, btnPrimary, input } from "@/components/ui";
-import { addPriceAction, deactivateAction, inviteAction, linkDocumentAction, retryAction, syncNowAction, type OpsResult } from "./actions";
+import { addPriceAction, changeRoleAction, deactivateAction, inviteAction, linkDocumentAction, retryAction, syncNowAction, type OpsResult } from "./actions";
 
 const init: OpsResult = {};
 function Err({ code }: { code?: string }) {
@@ -104,6 +104,31 @@ export function DeactivateButton({ userId, name }: { userId: string; name: strin
       <ReauthField />
       <button className={btnPrimary} disabled={pending}>אישור השבתה</button>
       <button type="button" className={btnGhost} onClick={() => setConfirm(false)}>ביטול</button>
+      <Err code={r.error} />
+    </form>
+  );
+}
+
+/** LOCAL-03: change a user's role. Needs a fresh code; the user's sessions end at once. */
+export function ChangeRoleForm({ userId, name, role }: { userId: string; name: string; role: string }) {
+  const [r, act, pending] = useActionState(changeRoleAction, init);
+  const [open, setOpen] = useState(false);
+  if (!open) return <button type="button" className={btnGhost} onClick={() => setOpen(true)} aria-label={`שינוי תפקיד ל${name}`}>שינוי תפקיד</button>;
+  return (
+    <form action={act} className="flex w-full flex-wrap items-end gap-2">
+      <input type="hidden" name="userId" value={userId} />
+      <input type="hidden" name="expectedRole" value={role} />
+      <label className="text-sm">תפקיד חדש ל{name}
+        <select name="role" required defaultValue="" className={input}>
+          <option value="" disabled>בחירת תפקיד</option>
+          {ROLES.filter((x) => x !== role).map((x) => <option key={x} value={x}>{ROLE_LABEL[x] ?? x}</option>)}
+        </select>
+      </label>
+      <ReauthField />
+      <span className="text-sm">כל החיבורים של {name} ינותקו. תפקיד עם הרשאות ניהול יחייב אימות דו־שלבי בכניסה הבאה.</span>
+      <button className={btnPrimary} disabled={pending}>אישור שינוי</button>
+      <button type="button" className={btnGhost} onClick={() => setOpen(false)}>ביטול</button>
+      {r.ok && <p role="status" className="text-sm text-success">התפקיד עודכן והחיבורים נותקו.</p>}
       <Err code={r.error} />
     </form>
   );

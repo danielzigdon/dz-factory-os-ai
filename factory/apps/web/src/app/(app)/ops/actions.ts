@@ -8,7 +8,7 @@ import { authorize } from "@/server/actor";
 import { requireReauthentication } from "@/server/reauth";
 import { requestRetry, requestSync } from "@/server/integration";
 import { addSupplierPrice } from "@/server/suppliers";
-import { createInvitation, deactivateUser } from "@/server/users";
+import { createInvitation, changeUserRole, deactivateUser } from "@/server/users";
 import { zonedTime } from "@yc/domain";
 import { setExternalDocument } from "@/server/quotes";
 
@@ -90,6 +90,14 @@ export async function deactivateAction(_: OpsResult, fd: FormData) {
     authorize(a, "users", "deactivate");
     await requireReauthentication(a, s(fd, "reauthCode"), "user.deactivate");
     return deactivateUser(a, s(fd, "userId"));
+  }, "/users");
+}
+export async function changeRoleAction(_: OpsResult, fd: FormData) {
+  const a = await requireActor();
+  return run(async () => {
+    authorize(a, "users", "update");
+    await requireReauthentication(a, s(fd, "reauthCode"), "user.role");
+    return changeUserRole(a, s(fd, "userId"), s(fd, "role"), s(fd, "expectedRole"));
   }, "/users");
 }
 export async function linkDocumentAction(_: OpsResult, fd: FormData) {

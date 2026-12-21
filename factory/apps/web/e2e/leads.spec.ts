@@ -309,7 +309,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     test.setTimeout(90_000);
     await page.goto("/users");
     await page.getByLabel("אימייל").fill("new.sales@e2e.test");
-    await page.getByLabel("תפקיד").selectOption({ label: "מכירות" });
+    await page.locator("form").filter({ has: page.getByRole("button", { name: "יצירת הזמנה" }) }).getByLabel("תפקיד").selectOption({ label: "מכירות" });
     await page.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
     await page.getByRole("button", { name: "יצירת הזמנה" }).click();
     const link = (await page.locator("code[dir=ltr]").innerText()).trim();
@@ -342,6 +342,29 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await ip.goto("/leads");
     await expect(ip).toHaveURL(/\/login/); // TC-AUTH-08: the next request is refused
     await ictx.close();
+  });
+
+  test("LOCAL-03: change a user's role with a fresh code; that user's open session ends", async ({ browser }) => {
+    test.setTimeout(90_000); // a fresh code may need the next 30-second TOTP window
+    const uctx = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "192.0.2.41" } });
+    const up = await uctx.newPage();
+    await up.goto("/login");
+    await up.getByLabel("אימייל").fill("quality@e2e.test");
+    await up.getByLabel("סיסמה").fill(PASSWORD);
+    await up.getByRole("button", { name: "כניסה" }).click();
+    await up.waitForURL((u) => u.pathname !== "/login");
+    await page.goto("/users");
+    const row = page.getByRole("listitem").filter({ hasText: "quality@e2e.test" });
+    await row.getByRole("button", { name: /שינוי תפקיד/ }).click();
+    await row.getByLabel(/תפקיד חדש/).selectOption({ label: "מחסן ושילוח" });
+    await row.getByRole("button", { name: "אישור שינוי" }).click(); // no code yet: the browser asks for it
+    await expect(row.getByLabel("קוד אימות נוסף")).toHaveJSProperty("validity.valueMissing", true);
+    await row.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
+    await row.getByRole("button", { name: "אישור שינוי" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "quality@e2e.test" }).getByText("מחסן ושילוח", { exact: true })).toBeVisible();
+    await up.goto("/floor");
+    await expect(up).toHaveURL(/\/login/); // the old session ended with the role change
+    await uctx.close();
   });
 
   test("A-07: sales has no cost, integration, users or reports screens", async ({ browser }) => {

@@ -5,7 +5,7 @@ import { db } from "@/server/db";
 import { authorize } from "@/server/actor";
 import { fmtDate, ROLE_LABEL } from "@/lib/labels";
 import { Card, Pill } from "@/components/ui";
-import { DeactivateButton, InviteForm } from "../ops/forms";
+import { ChangeRoleForm, DeactivateButton, InviteForm } from "../ops/forms";
 
 /** S11 users and permissions: invitation only (A-02), MFA status, deactivation (offboarding). */
 export default async function UsersPage() {
@@ -18,6 +18,7 @@ export default async function UsersPage() {
   ]);
   const canInvite = !!grantFor(actor.role, "users", "invite");
   const canDeactivate = !!grantFor(actor.role, "users", "deactivate");
+  const canChangeRole = !!grantFor(actor.role, "users", "update");
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">משתמשים והרשאות</h1>
@@ -35,6 +36,7 @@ export default async function UsersPage() {
             <Pill>{ROLE_LABEL[u.role] ?? u.role}</Pill>
             {requiresMfa(u.role) && (u.twoFactorEnabled ? <Pill tone="ok">אימות דו־שלבי פעיל</Pill> : <Pill tone="warn">ממתין להגדרת אימות</Pill>)}
             {!u.active ? <Pill tone="danger">מושבת</Pill> : canDeactivate && u.id !== actor.id && <DeactivateButton userId={u.id} name={u.name} />}
+            {u.active && canChangeRole && u.id !== actor.id && <ChangeRoleForm userId={u.id} name={u.name} role={u.role} />}
           </li>
         ))}
       </ul>

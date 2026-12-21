@@ -6,6 +6,7 @@ import { audit } from "./audit";
 import { authorize } from "./actor";
 import { db } from "./db";
 import { badRequest, conflict } from "./errors";
+import { grantFor } from "@yc/domain";
 import { isLeakedPassword } from "./passwords";
 import { getSetting } from "./settings";
 import type { Actor } from "@yc/domain";
@@ -64,5 +65,37 @@ export async function deactivateUser(actor: Actor, userId: string, now = new Dat
     });
     await audit(tx, { actorId: actor.id, entity: "users", entityId: userId, action: "deactivate", after: { freedLeads: freed.count } });
     return { freedLeads: freed.count };
+  });
+}
+
+/**
+ * LOCAL-03 (A-02, S11): change an existing user's role. Optimistic on the role the screen showed, so two
+ * concurrent changes cannot both apply. Every session of the user ends at once; a role that needs MFA then
+ * gets no new session until TOTP is enrolled (see auth.ts). Open leads go back to triage when the new role
+ * cannot work leads. The step-up code is checked by the caller (server action) before this runs.
+ */
+export async function changeUserRole(actor: Actor, userId: string, role: string, expectedRole: string) {
+  authorize(actor, "users", "update");
+  if (actor.id === userId) throw badRequest("CANNOT_CHANGE_OWN_ROLE");
+  if (!(ROLES as readonly string[]).includes(role)) throw badRequest("INVALID_ROLE");
+  return db.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user) throw badRequest("NOT_FOUND");
+    if (!user.active) throw badRequest("USER_INACTIVE");
+    if (user.role === role) throw badRequest("ROLE_UNCHANGED");
+    const changed = await tx.user.updateMany({ where: { id: userId, role: expectedRole, active: true }, data: { role } });
+    if (changed.count !== 1) throw conflict("STALE_ROLE");
+    const ended = await tx.session.deleteMany({ where: { userId } });
+    let freedLeads = 0;
+    if (!grantFor(role, "leads", "update")) {
+      const freed = await tx.lead.updateMany({
+        where: { status: { notIn: ["QUALIFIED", "DISQUALIFIED", "MERGED"] }, OR: [{ originalOwnerId: userId }, { actingOwnerId: userId }] },
+        data: { originalOwnerId: null, actingOwnerId: null, status: "TRIAGE" },
+      });
+      freedLeads = freed.count;
+    }
+    await audit(tx, { actorId: actor.id, entity: "users", entityId: userId, action: "role_change",
+      before: { role: user.role }, after: { role, sessionsEnded: ended.count, freedLeads } });
+    return { freedLeads, sessionsEnded: ended.count };
   });
 }

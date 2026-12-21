@@ -40,8 +40,13 @@ test.describe.serial("LOCAL-02 password reset", () => {
     expect(a.violations.filter((v) => ["serious", "critical"].includes(v.impact ?? ""))).toEqual([]);
 
     const link = await latestLink();
+    expect(new URL(link).pathname).toBe("/reset-password"); // the token is only in the #fragment
+    expect(new URL(link).search).toBe("");
+    const seen: string[] = [];
+    page.on("request", (r) => seen.push(r.url()));
     await page.goto(link);
-    await expect(page).toHaveURL(/\/reset-password\?token=/);
+    await expect(page.getByLabel("סיסמה חדשה (12 תווים לפחות)")).toBeVisible();
+    expect(page.url()).not.toContain("token"); // dropped from the address bar once read
     await page.getByLabel("סיסמה חדשה (12 תווים לפחות)").fill(NEW_PASSWORD);
     await page.getByLabel("אימות הסיסמה").fill(NEW_PASSWORD + "x");
     await page.getByRole("button", { name: "שמירת הסיסמה" }).click();
@@ -61,16 +66,23 @@ test.describe.serial("LOCAL-02 password reset", () => {
     await page.getByRole("button", { name: "כניסה" }).click();
     await page.waitForURL((u) => u.pathname !== "/login");
 
-    // The same link a second time is refused with a way to ask for a new one.
+    const token = new URLSearchParams(new URL(link).hash.slice(1)).get("token")!;
+    expect(seen.filter((u) => u.includes(token))).toEqual([]); // no request URL ever carried the token
+
+    // The same link a second time is refused on submit, with a way to ask for a new one.
     await page.context().clearCookies();
+    await page.goto("/login"); // leave the page so the fragment navigation reloads
     await page.goto(link);
+    await page.getByLabel("סיסמה חדשה (12 תווים לפחות)").fill(NEW_PASSWORD + "2");
+    await page.getByLabel("אימות הסיסמה").fill(NEW_PASSWORD + "2");
+    await page.getByRole("button", { name: "שמירת הסיסמה" }).click();
     await expect(page.locator("main").getByRole("alert")).toContainText("הקישור אינו בתוקף");
     await expect(page.getByRole("link", { name: "בקשת קישור חדש" })).toBeVisible();
   });
 
   test("reset screens fit at 320 px", async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
-    for (const path of ["/forgot-password", "/reset-password?token=x"]) {
+    for (const path of ["/forgot-password", "/reset-password#token=x"]) {
       await page.goto(path);
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), path).toBe(true);

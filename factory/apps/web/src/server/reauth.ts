@@ -9,7 +9,7 @@ import { db } from "./db";
 import { forbidden, tooMany, unauthorized } from "./errors";
 import { hitRateLimit } from "./ratelimit";
 
-type SensitiveAction = "user.invite" | "user.deactivate" | "approval.decide" | "cost.decide";
+type SensitiveAction = "user.invite" | "user.deactivate" | "user.role" | "approval.decide" | "cost.decide";
 
 /**
  * A-02: a session alone cannot authorize a sensitive action. Verify the current

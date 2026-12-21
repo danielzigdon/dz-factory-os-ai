@@ -121,7 +121,7 @@ describe("Sprint 1 auth (A-02)", () => {
     const s2 = await signIn(u.email);
     await auth.api.requestPasswordReset({ body: { email: u.email, redirectTo: "/reset" } });
     const note = await db.notification.findFirstOrThrow({ where: { userId: u.id, channel: "outbox" } });
-    const token = new URL(await openOutbox(note.body)).pathname.split("/").pop()!;
+    const token = new URLSearchParams(new URL(await openOutbox(note.body)).hash.slice(1)).get("token")!;
     await auth.api.resetPassword({ body: { token, newPassword: "Another-Synthetic-Pass-9" } });
     await expect(getActor(s1.headers)).rejects.toThrow();
     await expect(getActor(s2.headers)).rejects.toThrow();
@@ -133,8 +133,10 @@ describe("Sprint 1 auth (A-02)", () => {
     const u = await makeUser("sales", { email: "hash@demo.test" });
     await auth.api.requestPasswordReset({ body: { email: u.email, redirectTo: "/reset-password" } });
     const note = await db.notification.findFirstOrThrow({ where: { userId: u.id, channel: "outbox" } });
-    const link = await openOutbox(note.body);
-    const token = new URL(link).pathname.split("/").pop()!;
+    const link = new URL(await openOutbox(note.body));
+    const token = new URLSearchParams(link.hash.slice(1)).get("token")!;
+    expect(link.pathname).toBe("/reset-password");
+    expect(link.search).toBe("");
     expect(token.length).toBeGreaterThan(16);
     expect(note.body).not.toContain(token);
     expect(note.eventId).not.toContain(u.email);
