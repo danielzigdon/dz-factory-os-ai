@@ -1,5 +1,5 @@
 import "server-only";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { matchLead, normalizeBusinessId, normalizeEmail, normalizePhone, type MatchIndex } from "@yc/domain";
 import { Prisma } from "@yc/db";
@@ -54,16 +54,25 @@ export async function handleIntake(rawBody: string, headers: Headers) {
 
 const OPEN = { status: { notIn: ["QUALIFIED", "DISQUALIFIED", "MERGED"] } };
 
-type StoredLead = { id: string; contactName: string; companyName: string | null; message: string | null; businessIdRaw: string | null; phoneNormalized: string | null; emailNormalized: string | null };
+/** LOCAL-05: fingerprint of the payload as sent (raw values, fixed key order), before any normalisation. */
+export function payloadHash(p: IntakePayload): string {
+  const canonical = JSON.stringify([p.source, p.eventId, p.contactName, p.companyName ?? null, p.phone ?? null, p.email ?? null, p.businessId ?? null, p.message ?? null]);
+  return createHash("sha256").update(canonical).digest("hex");
+}
+
+type StoredLead = { id: string; payloadHash: string | null; contactName: string; companyName: string | null; message: string | null; businessIdRaw: string | null; phoneNormalized: string | null; emailNormalized: string | null };
 
 /**
- * IMP-05 (doc 24 §3): a replayed (source, eventId) is idempotent only when it carries the same content.
+ * IMP-05 / LOCAL-05 (doc 24 §3): a replayed (source, eventId) is idempotent only when it carries the same content.
  * Reusing the id with different content is rejected so a sender bug can never silently drop an enquiry.
+ * Leads stored before the fingerprint existed fall back to comparing the stored fields.
  */
 function replayOf(lead: StoredLead, p: IntakePayload) {
-  const same = lead.contactName === p.contactName && (lead.companyName ?? undefined) === p.companyName
-    && (lead.message ?? undefined) === p.message && (lead.businessIdRaw ?? undefined) === (normalizeBusinessId(p.businessId).raw ?? undefined)
-    && lead.phoneNormalized === normalizePhone(p.phone) && lead.emailNormalized === normalizeEmail(p.email);
+  const same = lead.payloadHash !== null
+    ? lead.payloadHash === payloadHash(p)
+    : lead.contactName === p.contactName && (lead.companyName ?? undefined) === p.companyName
+      && (lead.message ?? undefined) === p.message && (lead.businessIdRaw ?? undefined) === (normalizeBusinessId(p.businessId).raw ?? undefined)
+      && lead.phoneNormalized === normalizePhone(p.phone) && lead.emailNormalized === normalizeEmail(p.email);
   if (!same) throw conflict("EVENT_ID_REUSED");
   return { leadId: lead.id, created: false };
 }
@@ -97,7 +106,7 @@ export async function ingestLead(p: IntakePayload): Promise<{ leadId: string; cr
     return await db.$transaction(async (tx) => {
       const lead = await tx.lead.create({
         data: {
-          source: p.source, sourceEventId: p.eventId, contactName: p.contactName, companyName: p.companyName,
+          source: p.source, sourceEventId: p.eventId, payloadHash: payloadHash(p), contactName: p.contactName, companyName: p.companyName,
           message: p.message, businessId: bid.valid, businessIdRaw: bid.raw, phoneNormalized: phone,
           emailNormalized: email, customerMatch: m.customerMatch, needsLinkReview: m.needsLinkReview,
           status: "NEW",

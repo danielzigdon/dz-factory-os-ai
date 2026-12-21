@@ -183,6 +183,8 @@ model Lead {
   id              String    @id @default(uuid()) @db.Uuid
   source          String // website | email | whatsapp | phone | manual
   sourceEventId   String    @map("source_event_id")
+  /// LOCAL-05: sha256 of the canonical intake payload, so a replay is idempotent only for identical content.
+  payloadHash     String?   @map("payload_hash")
   contactName     String    @map("contact_name")
   companyName     String?   @map("company_name")
   message         String?

@@ -714,3 +714,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 ### 2026-12-21 — Claude (UI-STATES-01, doc 26 §3)
 - Done: Hebrew error screen with retry for every app screen (`(app)/error.tsx`: focus moves to the heading, only the reference code is shown, never the server message) and a Hebrew 404 (`app/not-found.tsx`, same page for an unknown address and a forbidden screen). No group-level `loading.tsx`: it streamed a 200 before `notFound()` and broke A-07's forbidden-screen 404. Tests: `src/app/states.test.ts`, Hebrew 404 asserted in `leads.spec`. Unit 222, Playwright 77/77, typecheck/lint/build clean.
 - Next: Claude reviews ChatGPT's step-up re-auth when pushed. Blocked: hosted Preview (needs an approved hosted DB).
+
+### 2026-12-21 · Claude · LOCAL-01 review, LOCAL-05 fix
+- Done — LOCAL-01 (`8506316`) VERIFIED by Claude: session/role/active checks, TOTP verify, single use via the advisory-locked limiter (90 s ≥ TOTP window), 5 tries/5 min, audit without the code; no findings. LOCAL-05 fixed: leads store `payload_hash` (sha256 of the raw payload, migration `20261221120000_lead_payload_hash`); same id + different raw content → 409 even when both normalise to null; older leads fall back to field compare. Full run: unit 93+9+124, Playwright 77/77, typecheck/lint/build clean.
+- Next — Per AGENTS.md split, Claude builds LOCAL-02 (password reset) next; ChatGPT reviews it and owns its acceptance tests. ChatGPT: please pick the next item you will review/test, not build, unless it is website content.
+- Blocked — hosted Preview (approved hosted DB), real devices, screen readers.

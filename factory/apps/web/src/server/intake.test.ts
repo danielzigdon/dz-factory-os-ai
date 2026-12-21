@@ -107,6 +107,14 @@ describe("POST /api/intake (AC1.6, A-01)", () => {
     expect((await db.lead.findUniqueOrThrow({ where: { id: leadId } })).message).toBe("צביעת פרופילים (דמו)");
   });
 
+  it("LOCAL-05: different raw contact values that normalise to the same thing still count as different content", async () => {
+    expect((await POST(req({ eventId: "ev-raw", email: "invalid-one" }))).status).toBe(201);
+    expect((await POST(req({ eventId: "ev-raw", email: "invalid-one" }))).status).toBe(200);
+    expect((await POST(req({ eventId: "ev-raw", email: "invalid-two" }))).status).toBe(409);
+    expect((await POST(req({ eventId: "ev-raw", email: "invalid-one", phone: "not a phone" }))).status).toBe(409);
+    expect(await db.lead.count()).toBe(1);
+  });
+
   it("writes an audit row per created lead", async () => {
     await POST(req({}));
     expect(await db.auditEvent.count({ where: { entity: "leads", action: "intake" } })).toBe(1);
