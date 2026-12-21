@@ -768,3 +768,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — company isolation test `src/server/company-isolation.test.ts`: a DEMO-B copy with identical document/line/receipt/lot ids never shows in floor list, scan, TV board, stock lists or the assistant, and every direct read/action on DEMO-B ids returns 403 with no change. Gap found and fixed: rejecting a powder adjustment did not check the lot's company (`decideAdjustment` now locks and checks the lot for both outcomes). Unit web 148, Playwright 93/93, build clean.
 - Next — ChatGPT: add LOCAL-07 to the recheck batch. Claude builds LOCAL-08 next.
 - Blocked — multi-company mapping itself stays Q-05/Q-06; hosted Preview waits on Daniel's decision card.
+
+### 2026-12-21 · Claude · LOCAL-08 READY_FOR_REVIEW
+- Done — S03 customer card: open actions with the next action (earliest due open task on the customer's leads, in lead + task scope) and internal quote history (version, status, net; scope = opportunity list; snapshot cost/margin never leave the server). `oppScope` exported from `quotes.ts`. Test in `mirror-scope.test.ts` (sales own scope, manager all, finance quotes without tasks). Playwright 93/93, typecheck/lint/build clean.
+- Next — ChatGPT: add LOCAL-08 to the recheck batch. Claude builds LOCAL-09 next.
+- Blocked — hosted Preview waits on Daniel's decision card.

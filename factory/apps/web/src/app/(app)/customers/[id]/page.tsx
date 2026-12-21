@@ -7,7 +7,7 @@ import { HttpError } from "@/server/errors";
 import { fmtDate, fmtDay, fmtMoney, SOURCE_LABEL } from "@/lib/labels";
 import { Card, Pill } from "@/components/ui";
 
-/** S03 customer card: contact details, Priority link, order history and interactions. */
+/** S03 customer card: contact details, Priority link, open actions, internal quotes, order history and interactions. */
 export default async function CustomerPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor();
   const { id } = await params;
@@ -55,6 +55,33 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
               <h3 className="pt-2 text-sm font-semibold">הצעות מ-Priority (לקריאה בלבד)</h3>
               <ul className="space-y-1 text-sm">{c.quotes.map((q) => <li key={q.id}>{q.priorityQuoteId} · גרסה {q.externalVersion} · {QUOTE_STATUS_LABEL[q.status as QuoteStatus] ?? q.status}</li>)}</ul>
             </>
+          )}
+        </Card>
+      </div>
+      <div className="grid gap-4 md:grid-cols-2">
+        <Card className="space-y-2">
+          <h2 className="font-semibold">פעולות פתוחות</h2>
+          {c.nextAction ? (
+            <p className="text-sm"><span className="font-semibold">הפעולה הבאה: </span>
+              <Link className="underline" href={`/leads/${c.nextAction.leadId}`}>{c.nextAction.title}</Link>
+              <span className="text-text-secondary"> · {c.nextAction.dueAt ? `עד ${fmtDate(c.nextAction.dueAt)}` : "ללא מועד"}</span></p>
+          ) : <p className="text-sm text-text-secondary">אין פעולות פתוחות.</p>}
+          {c.openTasks.length > 1 && (
+            <ul className="space-y-1 text-sm">{c.openTasks.slice(1).map((t) => (
+              <li key={t.id}><Link className="underline" href={`/leads/${t.leadId}`}>{t.title}</Link>
+                <span className="text-text-secondary"> · {t.dueAt ? `עד ${fmtDate(t.dueAt)}` : "ללא מועד"}</span></li>
+            ))}</ul>
+          )}
+        </Card>
+        <Card className="space-y-2">
+          <h2 className="font-semibold">היסטוריית הצעות פנימיות</h2>
+          {c.internalQuotes.length === 0 ? <p className="text-sm text-text-secondary">אין הצעות פנימיות.</p> : (
+            <ul className="space-y-1 text-sm">{c.internalQuotes.map((q) => (
+              <li key={q.id} className="flex flex-wrap gap-2">
+                {q.opportunityId ? <Link className="underline" href={`/opportunities/${q.opportunityId}`}>גרסה {q.version ?? "—"}</Link> : <span>גרסה {q.version ?? "—"}</span>}
+                <span className="text-text-secondary">{fmtDay(q.createdAt)} · {QUOTE_STATUS_LABEL[q.status as QuoteStatus] ?? q.status}{q.net != null ? ` · לפני מע״מ ${fmtMoney(q.net)}` : ""}</span>
+              </li>
+            ))}</ul>
           )}
         </Card>
       </div>

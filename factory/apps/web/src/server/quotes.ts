@@ -250,7 +250,7 @@ export async function getOpportunity(actor: Actor, oppId: string) {
   return redactSensitive(opp, actor.role);
 }
 
-function oppScope(actor: Actor, scope: "own" | "team" | "all"): Prisma.OpportunityWhereInput {
+export function oppScope(actor: Actor, scope: "own" | "team" | "all"): Prisma.OpportunityWhereInput {
   if (scope === "all") return {};
   if (scope === "own") return { ownerId: actor.id };
   const team = actor.teamId ?? "__none__";

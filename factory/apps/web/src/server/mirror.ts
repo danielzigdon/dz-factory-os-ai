@@ -4,6 +4,7 @@ import { grantFor, redactSensitive } from "@yc/domain";
 import type { Prisma } from "@yc/db";
 import { authorize } from "./actor";
 import { leadScopeWhere } from "./leads";
+import { oppScope } from "./quotes";
 import { db } from "./db";
 import { badRequest } from "./errors";
 
@@ -85,5 +86,27 @@ export async function getCustomer(actor: Actor, id: string, now = new Date()) {
   const orders = grantFor(actor.role, "orders", "read")
     ? (await db.order.findMany({ where: { customerId: id }, include: ORDER_INCLUDE, orderBy: { orderedAt: "desc" }, take: 50 })).map((o) => ({ ...o, progress: orderProgress(o, now) }))
     : null;
-  return redactSensitive({ ...c, orders }, actor.role);
+  // LOCAL-08: internal quote history, in the same scope as the opportunity list. Only the version number and the
+  // customer-facing amounts leave the snapshot; cost and margin never do.
+  const qScope = grantFor(actor.role, "quotes", "read");
+  const internalQuotes = qScope
+    ? (await db.quote.findMany({
+        where: { origin: "internal", AND: [{ OR: [{ customerId: id }, { opportunity: { customerId: id } }] }, { opportunity: oppScope(actor, qScope) }] },
+        orderBy: { createdAt: "desc" }, take: 20,
+        select: { id: true, status: true, createdAt: true, opportunityId: true, versions: { orderBy: { version: "desc" }, take: 1, select: { version: true, snapshot: true } } },
+      })).map(({ versions, ...q }) => {
+        const snap = (versions[0]?.snapshot ?? {}) as { net?: number; total?: number };
+        return { ...q, version: versions[0]?.version ?? null, net: snap.net ?? null, total: snap.total ?? null };
+      })
+    : [];
+  // Open tasks on this customer's leads, within the caller's lead and task scope; the earliest due is the next action.
+  const tScope = grantFor(actor.role, "tasks", "read");
+  const openTasks = tScope && grantFor(actor.role, "leads", "read")
+    ? await db.activityTask.findMany({
+        where: { completedAt: null, lead: { AND: [leadScopeWhere(actor), { customerId: id }] }, ...(tScope === "own" ? { assignedToId: actor.id } : {}) },
+        orderBy: [{ dueAt: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }], take: 20,
+        select: { id: true, title: true, dueAt: true, leadId: true },
+      })
+    : [];
+  return redactSensitive({ ...c, orders, internalQuotes, openTasks, nextAction: openTasks[0] ?? null }, actor.role);
 }
