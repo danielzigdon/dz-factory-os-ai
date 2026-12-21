@@ -823,3 +823,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — lead files: type by content (PDF/PNG/JPEG, extension must match), 2MB default, quarantine + synthetic scan (EICAR, active PDF, damaged), download only clean+linked as attachment, scope = lead rights, unlink/relink keeps history, recorded manager-only delete wipes bytes; yc_web has no DELETE on attachments. Unit 191, Playwright 109/109.
 - Next — ChatGPT: add LOCAL-18 to the recheck batch. Claude takes LOCAL-19 (supplier comparison) next.
 - Blocked — hosted Preview waits on Daniel; real antivirus and retention (Q-11) wait on hosting/decision.
+
+### 2026-12-21 · Claude · LOCAL-19 READY_FOR_REVIEW
+- Done — supplier comparison: `compareOffer()` lists every gap (price, source, freight, tax, pack multiple, MOQ, availability, lead time vs optional "needed within" days); states CURRENT/SUPERSEDED/EXPIRED/NOT_YET_VALID with history apart; per-currency ranking only; mark labelled internal recommendation, not purchase approval. Unit 193, Playwright 110/110.
+- Next — ChatGPT: add LOCAL-19 to the recheck batch. Claude takes LOCAL-20 next.
+- Blocked — hosted Preview waits on Daniel.

@@ -13,22 +13,43 @@ const clean = (s: string | null | undefined, max: number) => {
   return v || null;
 };
 
-/** Compare delivered, pre-tax prices for a stated quantity, within each currency. */
-export function landedMinor(p: {
+type Offer = {
   pricePerUnit: number | null; unitGrams: number; freightMinor: number | null; taxIncluded: boolean | null;
-  taxRateBps: number | null; sourceRef: string | null; moqKg: number; availableGrams: number | null;
-}, quantityKg: number): number | null {
+  taxRateBps: number | null; sourceRef: string | null; moqKg: number; availableGrams: number | null; leadTimeDays?: number;
+};
+/** Why an offer cannot be ranked for this request. Shown to the user; nothing is guessed. */
+export type GapReason = "NO_PRICE" | "NO_SOURCE" | "NO_FREIGHT" | "NO_TAX" | "NOT_PACK_MULTIPLE" | "BELOW_MOQ" | "OVER_AVAILABLE" | "TOO_SLOW";
+export type OfferState = "CURRENT" | "SUPERSEDED" | "EXPIRED" | "NOT_YET_VALID";
+
+/** LOCAL-19: delivered, pre-tax cost for a stated quantity (and optional deadline), with every gap listed. */
+export function compareOffer(p: Offer, quantityKg: number, needDays?: number | null): { landed: number | null; gaps: GapReason[] } {
   const grams = quantityKg * 1000;
-  if (!integer(quantityKg, 1, 100_000) || !p.pricePerUnit || !p.sourceRef || p.freightMinor === null ||
-      p.taxIncluded === null || p.taxRateBps === null || grams % p.unitGrams !== 0 ||
-      quantityKg < p.moqKg || (p.availableGrams !== null && grams > p.availableGrams)) return null;
-  const gross = p.pricePerUnit * (grams / p.unitGrams) + p.freightMinor;
-  return Math.round(p.taxIncluded ? gross * 10000 / (10000 + p.taxRateBps) : gross);
+  const gaps: GapReason[] = [];
+  if (!p.pricePerUnit) gaps.push("NO_PRICE");
+  if (!p.sourceRef) gaps.push("NO_SOURCE");
+  if (p.freightMinor === null) gaps.push("NO_FREIGHT");
+  if (p.taxIncluded === null || p.taxRateBps === null) gaps.push("NO_TAX");
+  if (grams % p.unitGrams !== 0) gaps.push("NOT_PACK_MULTIPLE");
+  if (quantityKg < p.moqKg) gaps.push("BELOW_MOQ");
+  if (p.availableGrams !== null && grams > p.availableGrams) gaps.push("OVER_AVAILABLE");
+  if (needDays != null && p.leadTimeDays != null && p.leadTimeDays > needDays) gaps.push("TOO_SLOW");
+  if (gaps.length || !integer(quantityKg, 1, 100_000)) return { landed: null, gaps };
+  const gross = p.pricePerUnit! * (grams / p.unitGrams) + p.freightMinor!;
+  return { landed: Math.round(p.taxIncluded ? gross * 10000 / (10000 + p.taxRateBps!) : gross), gaps };
+}
+/** Compare delivered, pre-tax prices for a stated quantity, within each currency. */
+export function landedMinor(p: Offer, quantityKg: number): number | null {
+  return compareOffer(p, quantityKg).landed;
 }
 
-export async function listSupplierPrices(actor: Actor, now = new Date(), quantityKg = 100) {
+/**
+ * Offers per powder SKU. Only each supplier's newest started version counts, and only inside its validity;
+ * older versions stay listed as history. Currencies are never converted: each currency has its own cheapest.
+ * The mark is an internal recommendation, not a purchase approval.
+ */
+export async function listSupplierPrices(actor: Actor, now = new Date(), quantityKg = 100, needDays: number | null = null) {
   authorize(actor, "supplier_prices", "read");
-  if (!integer(quantityKg, 1, 100_000)) throw badRequest("INVALID_INPUT");
+  if (!integer(quantityKg, 1, 100_000) || (needDays !== null && !integer(needDays, 0, 365))) throw badRequest("INVALID_INPUT");
   const rows = await db.supplierPrice.findMany({ include: { supplier: true }, orderBy: [{ powderSku: "asc" }, { validFrom: "desc" }, { version: "desc" }] });
   const bySku = new Map<string, typeof rows>();
   for (const r of rows) bySku.set(r.powderSku, [...(bySku.get(r.powderSku) ?? []), r]);
@@ -36,15 +57,23 @@ export async function listSupplierPrices(actor: Actor, now = new Date(), quantit
     const latest = new Map<string, string>();
     for (const r of offers) if (r.validFrom <= now && !latest.has(r.supplierId)) latest.set(r.supplierId, r.id);
     const enriched = offers.map((o) => {
-      const valid = latest.get(o.supplierId) === o.id && (!o.validTo || o.validTo >= now);
-      return { ...o, valid, landed: valid ? landedMinor(o, quantityKg) : null };
+      const state: OfferState = o.validFrom > now ? "NOT_YET_VALID" : latest.get(o.supplierId) !== o.id ? "SUPERSEDED"
+        : o.validTo && o.validTo < now ? "EXPIRED" : "CURRENT";
+      const valid = state === "CURRENT";
+      const c = valid ? compareOffer(o, quantityKg, needDays) : { landed: null, gaps: [] as GapReason[] };
+      return { ...o, state, valid, landed: c.landed, gaps: c.gaps };
     });
     const best = new Map<string, { id: string; amount: number }>();
     for (const o of enriched) if (o.landed !== null && (!best.has(o.currency) || o.landed < best.get(o.currency)!.amount)) {
       best.set(o.currency, { id: o.id, amount: o.landed });
     }
+    const current = enriched.filter((o) => o.state === "CURRENT" || o.state === "NOT_YET_VALID");
+    const history = enriched.filter((o) => o.state === "SUPERSEDED" || o.state === "EXPIRED");
+    const ranked = new Set(enriched.filter((o) => o.landed !== null).map((o) => o.currency));
     return { sku, description: offers.find((o) => o.description)?.description ?? null,
-      bestIds: [...best.values()].map((b) => b.id), offers: enriched };
+      bestIds: [...best.values()].map((b) => b.id), offers: enriched, current, history,
+      currencies: [...new Set(current.map((o) => o.currency))], rankedCurrencies: [...ranked],
+      comparable: ranked.size > 0 };
   });
 }
 

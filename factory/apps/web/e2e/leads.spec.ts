@@ -303,7 +303,24 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await expect(page.getByRole("status")).toHaveText("נשמר.");
     const row = page.getByRole("row").filter({ hasText: "אבקות הצפון (דמו)" });
     await expect(row.getByText("הזול בתוקף")).toBeVisible();
-    await expect(page.getByRole("row").filter({ hasText: "PE-9005" }).or(page.getByRole("row").filter({ hasText: "צבעי השפלה (דמו)" }).filter({ hasText: "לא בתוקף" })).first()).toBeVisible();
+    await expect(page.getByText("הזול בתוקף\" הוא המלצה פנימית בלבד ואינו אישור רכש.", { exact: false })).toBeVisible();
+  });
+
+  test("LOCAL-19: gaps are named, a deadline and minimum change the ranking, expired offers move to history", async () => {
+    await page.goto("/supplier-prices?kg=30&days=10");
+    const table = page.getByRole("region", { name: "הצעות ספקים ל-PE-7016-MAT" });
+    const shfela = table.getByRole("row").filter({ hasText: "צבעי השפלה (דמו)" });
+    await expect(shfela.getByText("מתחת למינימום הזמנה")).toBeVisible();
+    await expect(shfela.getByText("זמן אספקה ארוך מהנדרש")).toBeVisible();
+    await expect(table.getByRole("row").filter({ hasText: "אבקות הדרום (דמו)" }).getByText("הזול בתוקף")).toBeVisible();
+    await page.goto("/supplier-prices?kg=60");
+    await expect(page.getByRole("region", { name: "הצעות ספקים ל-PE-7016-MAT" }).getByRole("row").filter({ hasText: "צבעי השפלה (דמו)" }).getByText("הזול בתוקף")).toBeVisible();
+    const black = page.getByRole("region", { name: "הצעות ספקים ל-PE-9005-GL" });
+    await expect(black.getByRole("row").filter({ hasText: "צבעי השפלה (דמו)" })).toHaveCount(0);
+    const card = black.locator("..");
+    await expect(card.getByText("אין כרגע הצעה שאפשר לדרג לכמות הזו.")).toBeVisible();
+    await card.getByText(/גרסאות קודמות ושפג תוקפן/).click();
+    await expect(card.getByRole("list", { name: "היסטוריית הצעות ל-PE-9005-GL" }).getByText("פג תוקף")).toBeVisible();
   });
 
   test("S12: failures are listed, a retry is recorded once, and a manual sync can be requested", async () => {
