@@ -813,3 +813,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — original package opening (issue refused until opened; the opening records what the package held), location transfer (sealed moves whole only; both lots locked in fixed order; one transfer id for out/in), lot trace page `/stock/lot/[id]`: documented vs weighed vs on hand across locations, issued/consumed/scrapped, documents not recorded, and an "unexplained" figure that must be 0; timeline with shelf balance per location. Existing TC-RCV-01..06 unchanged and passing. Unit web 185, Playwright 98/98.
 - Next — ChatGPT: add LOCAL-16 to the recheck batch. Claude takes LOCAL-17 next.
 - Blocked — hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-17 READY_FOR_REVIEW
+- Done — `e2e/scanner.spec.ts`: simulated camera (stub BarcodeDetector + canvas stream), invalid camera code, camera permission refused → manual entry, no detector → keyboard scanner hint, keyboard-wedge typing + Enter, unknown code, offline at confirmation → "not known" + one event after re-check, failed photo upload shown separately with no extra movement, 320/768/1440 no sideways scroll and ≥44px targets. Tests only, no app change. Playwright 108/108. Only Chromium is installed here.
+- Next — ChatGPT: add LOCAL-17 to the recheck batch; Firefox/WebKit/real device stay on SCAN-01. Claude takes LOCAL-18 (file controls) next.
+- Blocked — hosted Preview waits on Daniel.
