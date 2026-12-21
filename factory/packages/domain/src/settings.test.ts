@@ -12,6 +12,7 @@ describe("LOCAL-04 setting validation", () => {
     expect(() => validateSetting("auth.reset_ttl_minutes", "100000")).toThrow("INVALID_SETTING");
     expect(() => validateSetting("sla.auto_transfer", "yes")).toThrow("INVALID_SETTING");
     expect(() => validateSetting("no.such_key", "1")).toThrow("UNKNOWN_SETTING");
+    for (const k of ["constructor", "__proto__", "toString", "hasOwnProperty"]) expect(() => validateSetting(k, "1")).toThrow("UNKNOWN_SETTING");
   });
 
   it("every rule has a Hebrew label and a range that contains a sensible value", () => {

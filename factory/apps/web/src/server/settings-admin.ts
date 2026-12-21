@@ -34,6 +34,8 @@ export async function updateSetting(actor: Actor, key: string, raw: string, expe
   try { value = validateSetting(key, raw); } catch (e) { domainError(e); }
   try {
     return await db.$transaction(async (tx) => {
+      // One writer at a time across all settings, so a rule that spans two keys (L2 > L1) sees the committed pair.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('settings.write', 0))`;
       if (key === "sla.l1_minutes" || key === "sla.l2_minutes") {
         const other = key === "sla.l1_minutes" ? "sla.l2_minutes" : "sla.l1_minutes";
         const o = (await tx.setting.findUnique({ where: { key: other } }))?.value ?? DEFAULT_SETTINGS[other];

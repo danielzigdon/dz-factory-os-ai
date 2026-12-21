@@ -3,9 +3,9 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { normalizeEmail, requiresMfa } from "@yc/domain";
+import { normalizeEmail, requiresMfa, settingMax } from "@yc/domain";
 import { db } from "./db";
-import { DEFAULT_SETTINGS } from "./settings";
+import { getSetting } from "./settings";
 import { recordLoginAttempt, recordFailedLogin, isLocked } from "./lockout";
 import { isLeakedPassword } from "./passwords";
 import { sealOutbox } from "./outbox";
@@ -21,6 +21,10 @@ const HOUR = 60 * 60;
 function resetLink(token: string) {
   const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
   return `${base}/reset-password#token=${encodeURIComponent(token)}`;
+}
+
+async function idleExpiry() {
+  return new Date(Date.now() + (await getSetting("auth.session_idle_hours")) * HOUR * 1000);
 }
 
 export const auth = betterAuth({
@@ -41,7 +45,8 @@ export const auth = betterAuth({
     minPasswordLength: 12,
     maxPasswordLength: 128,
     revokeSessionsOnPasswordReset: true, // TC-AUTH-06
-    resetPasswordTokenExpiresIn: DEFAULT_SETTINGS["auth.reset_ttl_minutes"] * 60,
+    // Upper bound only; each new reset token gets the stored lifetime (verification hook below, LOCAL-04).
+    resetPasswordTokenExpiresIn: settingMax("auth.reset_ttl_minutes") * 60,
     async sendResetPassword({ user, token }) {
       // LOCAL-02: at most 3 messages per address per hour. Over the limit nothing is queued, and the caller
       // still gets the same answer, so the limit does not reveal whether the address exists.
@@ -55,7 +60,8 @@ export const auth = betterAuth({
   // LOCAL-02: verification tokens (password reset) are stored as hashes, never in clear.
   verification: { storeIdentifier: "hashed" },
   session: {
-    expiresIn: DEFAULT_SETTINGS["auth.session_idle_hours"] * HOUR, // idle timeout (sliding)
+    // Upper bound only; the stored idle timeout sets expiresAt on create and on every sliding refresh (hooks below).
+    expiresIn: settingMax("auth.session_idle_hours") * HOUR,
     updateAge: HOUR,
   },
   user: {
@@ -101,6 +107,20 @@ export const auth = betterAuth({
           if (!user || !user.active) return false; // TC-AUTH-08
           // TC-AUTH-02: an MFA role gets no session at all until TOTP is set up and verified (see mfa-enrol.ts).
           if (requiresMfa(user.role) && !user.twoFactorEnabled) throw new APIError("FORBIDDEN", { message: "MFA_ENROLMENT_REQUIRED" });
+          return { data: { ...session, expiresAt: await idleExpiry() } };
+        },
+      },
+      update: {
+        // Sliding refresh: the new expiry follows the stored idle timeout, not the static upper bound.
+        before: async (data) => (data.expiresAt ? { data: { ...data, expiresAt: await idleExpiry() } } : undefined),
+      },
+    },
+    verification: {
+      create: {
+        before: async (v, ctx) => {
+          if (ctx?.path !== "/request-password-reset") return;
+          const minutes = await getSetting("auth.reset_ttl_minutes");
+          return { data: { ...v, expiresAt: new Date(Date.now() + minutes * 60_000) } };
         },
       },
     },

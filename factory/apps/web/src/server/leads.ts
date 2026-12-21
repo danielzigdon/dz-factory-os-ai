@@ -138,7 +138,7 @@ export async function qualifyLead(actor: Actor, leadId: string) {
     let customerId = lead.customerId;
     if (!customerId) {
       const c = await tx.customer.create({
-        data: { legalName: lead.companyName || lead.contactName, businessId: lead.businessId, businessIdRaw: lead.businessIdRaw, phoneNormalized: lead.phoneNormalized, emailNormalized: lead.emailNormalized, priorityCustomerId: null },
+        data: { legalName: lead.companyName || lead.contactName, businessId: lead.businessId, businessIdRaw: lead.businessIdRaw, phoneNormalized: lead.phoneNormalized, emailNormalized: lead.emailNormalized },
       });
       customerId = c.id;
       await audit(tx, { actorId: actor.id, entity: "customers", entityId: c.id, action: "create_internal", after: { fromLead: leadId } });

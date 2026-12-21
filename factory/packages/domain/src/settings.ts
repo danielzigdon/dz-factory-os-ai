@@ -23,10 +23,17 @@ export const SETTING_RULES = {
   "ai.requests_per_minute": int(1, 120, "בקשות לעוזרת לדקה", "בקשות"),
 } as const satisfies Record<string, Rule>;
 export type AdminSettingKey = keyof typeof SETTING_RULES;
+export function settingMax(key: AdminSettingKey): number {
+  const rule: Rule = SETTING_RULES[key];
+  if (rule.type !== "int") throw new Error("NOT_NUMERIC_SETTING");
+  return rule.max;
+}
+export const isSettingKey = (key: string): key is AdminSettingKey => Object.hasOwn(SETTING_RULES, key);
 
 export function validateSetting(key: string, raw: string): number | boolean {
-  const rule = (SETTING_RULES as Record<string, Rule>)[key];
-  if (!rule) throw new Error("UNKNOWN_SETTING");
+  // Own keys only: "constructor", "__proto__" and other inherited names are unknown settings.
+  if (!isSettingKey(key)) throw new Error("UNKNOWN_SETTING");
+  const rule: Rule = SETTING_RULES[key];
   const v = raw.trim();
   if (rule.type === "bool") {
     if (v === "true") return true;

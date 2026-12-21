@@ -26,6 +26,25 @@ describe("LOCAL-06 database roles", () => {
     await expect(integration.$executeRawUnsafe(`DELETE FROM order_lines WHERE false`)).resolves.toBe(0);
   });
 
+  it("the web role creates local customers but cannot set the Priority link or synced fields", async () => {
+    await expect(web.$executeRawUnsafe(`UPDATE customers SET legal_name = legal_name WHERE false`)).resolves.toBe(0);
+    for (const col of ["priority_customer_id", "city", "payload_hash", "last_synced_at"]) {
+      await denied(web.$executeRawUnsafe(`UPDATE customers SET ${col} = NULL WHERE false`));
+    }
+    await denied(web.$executeRawUnsafe(`INSERT INTO customers (id, legal_name, priority_customer_id, updated_at) VALUES (gen_random_uuid(), 'x', 'P-1', now())`));
+    await denied(web.$executeRawUnsafe(`DELETE FROM customers WHERE false`));
+    await expect(integration.$executeRawUnsafe(`UPDATE customers SET priority_customer_id = priority_customer_id WHERE false`)).resolves.toBe(0);
+  });
+
+  it("the integration role cannot touch users or sessions, and audit is append-only for both roles", async () => {
+    await denied(integration.$executeRawUnsafe(`UPDATE users SET id = id WHERE false`));
+    await denied(integration.$executeRawUnsafe(`SELECT 1 FROM auth_sessions LIMIT 1`));
+    for (const db of [web, integration]) {
+      await denied(db.$executeRawUnsafe(`UPDATE audit_events SET id = id WHERE false`));
+      await denied(db.$executeRawUnsafe(`DELETE FROM audit_events WHERE false`));
+    }
+  });
+
   it("neither role can change the schema or the migration history", async () => {
     await denied(web.$executeRawUnsafe(`ALTER TABLE orders ADD COLUMN x int`));
     await denied(integration.$executeRawUnsafe(`DROP TABLE leads`));
