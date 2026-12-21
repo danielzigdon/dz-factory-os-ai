@@ -8,6 +8,8 @@ import { db } from "./db";
 import { DEFAULT_SETTINGS } from "./settings";
 import { recordLoginAttempt, recordFailedLogin, isLocked } from "./lockout";
 import { isLeakedPassword } from "./passwords";
+import { sealOutbox } from "./outbox";
+import { hitRateLimit } from "./ratelimit";
 
 const HOUR = 60 * 60;
 
@@ -29,12 +31,17 @@ export const auth = betterAuth({
     revokeSessionsOnPasswordReset: true, // TC-AUTH-06
     resetPasswordTokenExpiresIn: DEFAULT_SETTINGS["auth.reset_ttl_minutes"] * 60,
     async sendResetPassword({ user, url }) {
-      // No external sending in the synthetic environment: queue an in-app notification only.
+      // LOCAL-02: at most 3 messages per address per hour. Over the limit nothing is queued, and the caller
+      // still gets the same answer, so the limit does not reveal whether the address exists.
+      if (!(await hitRateLimit(`reset-mail:${user.id}`, 3, HOUR * 1000))) return;
+      // No external sending in the synthetic environment: queue a sealed outbox message (no link in clear).
       await db.notification.create({
-        data: { userId: user.id, eventId: `reset:${user.id}:${Date.now()}`, channel: "outbox", body: url },
+        data: { userId: user.id, eventId: `reset:${user.id}:${Date.now()}`, channel: "outbox", body: await sealOutbox(url) },
       });
     },
   },
+  // LOCAL-02: verification tokens (password reset) are stored as hashes, never in clear.
+  verification: { storeIdentifier: "hashed" },
   session: {
     expiresIn: DEFAULT_SETTINGS["auth.session_idle_hours"] * HOUR, // idle timeout (sliding)
     updateAge: HOUR,
@@ -47,7 +54,7 @@ export const auth = betterAuth({
     },
   },
   // Per-IP limit on sign-in (A-02 per-account lock is separate, in lockout.ts).
-  rateLimit: { customRules: { "/sign-in/email": { window: 60, max: 10 } } },
+  rateLimit: { customRules: { "/sign-in/email": { window: 60, max: 10 }, "/request-password-reset": { window: 600, max: 5 } } },
   plugins: [twoFactor({ issuer: "Yuval Control" })],
   hooks: {
     before: createAuthMiddleware(async (ctx) => {

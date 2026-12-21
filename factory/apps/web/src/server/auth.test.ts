@@ -4,6 +4,7 @@ import { db } from "./db";
 import { getActor, authorize } from "./actor";
 import { acceptInvitation, createInvitation, deactivateUser } from "./users";
 import { isLocked } from "./lockout";
+import { openOutbox } from "./outbox";
 import { PASSWORD, makeUser, resetDb, signIn } from "@/test/helpers";
 
 beforeEach(resetDb);
@@ -120,11 +121,38 @@ describe("Sprint 1 auth (A-02)", () => {
     const s2 = await signIn(u.email);
     await auth.api.requestPasswordReset({ body: { email: u.email, redirectTo: "/reset" } });
     const note = await db.notification.findFirstOrThrow({ where: { userId: u.id, channel: "outbox" } });
-    const token = new URL(note.body).pathname.split("/").pop()!;
+    const token = new URL(await openOutbox(note.body)).pathname.split("/").pop()!;
     await auth.api.resetPassword({ body: { token, newPassword: "Another-Synthetic-Pass-9" } });
     await expect(getActor(s1.headers)).rejects.toThrow();
     await expect(getActor(s2.headers)).rejects.toThrow();
     await expect(auth.api.resetPassword({ body: { token, newPassword: "Third-Synthetic-Pass-9" } })).rejects.toThrow();
     expect((await signIn(u.email, "Another-Synthetic-Pass-9")).status).toBe(200);
+  });
+
+  it("LOCAL-02: the reset token is stored only as a hash and the outbox never holds the link in clear", async () => {
+    const u = await makeUser("sales", { email: "hash@demo.test" });
+    await auth.api.requestPasswordReset({ body: { email: u.email, redirectTo: "/reset-password" } });
+    const note = await db.notification.findFirstOrThrow({ where: { userId: u.id, channel: "outbox" } });
+    const link = await openOutbox(note.body);
+    const token = new URL(link).pathname.split("/").pop()!;
+    expect(token.length).toBeGreaterThan(16);
+    expect(note.body).not.toContain(token);
+    expect(note.eventId).not.toContain(u.email);
+    const rows = await db.verification.findMany();
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(JSON.stringify(r)).not.toContain(token);
+    await auth.api.resetPassword({ body: { token, newPassword: "Hashed-Token-Pass-9" } }); // the hashed row still resolves
+    expect((await signIn(u.email, "Hashed-Token-Pass-9")).status).toBe(200);
+  });
+
+  it("LOCAL-02: at most 3 reset messages per address per hour, with the same answer every time", async () => {
+    const u = await makeUser("sales", { email: "limit@demo.test" });
+    const answers = [];
+    for (let i = 0; i < 5; i++) {
+      const r = await auth.api.requestPasswordReset({ body: { email: u.email, redirectTo: "/reset-password" }, asResponse: true });
+      answers.push([r.status, await r.json()]);
+    }
+    expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+    expect(await db.notification.count({ where: { userId: u.id, channel: "outbox" } })).toBe(3);
   });
 });

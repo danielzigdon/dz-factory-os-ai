@@ -15,10 +15,10 @@ async function main() {
   await db.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(", ")} CASCADE`);
   const hash = await hashPassword(PASSWORD);
   const ids: Record<string, string> = {};
-  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }, { email: "deputy@e2e.test", name: "ממלא מקום (דמו)", role: "deputy" }, { email: "floor@e2e.test", name: "מוביל ייצור (דמו)", role: "production_lead" }, { email: "quality@e2e.test", name: "איכות (דמו)", role: "quality" }, { email: "warehouse@e2e.test", name: "מחסן (דמו)", role: "warehouse" }, { email: "tv@e2e.test", name: "לוח (דמו)", role: "tv" }]) {
+  for (const u of [{ email: MANAGER, name: "מנהלת (דמו)", role: "manager" }, { email: SALES, name: "נועה (דמו)", role: "sales" }, { email: "deputy@e2e.test", name: "ממלא מקום (דמו)", role: "deputy" }, { email: "floor@e2e.test", name: "מוביל ייצור (דמו)", role: "production_lead" }, { email: "quality@e2e.test", name: "איכות (דמו)", role: "quality" }, { email: "warehouse@e2e.test", name: "מחסן (דמו)", role: "warehouse" }, { email: "tv@e2e.test", name: "לוח (דמו)", role: "tv" }, { email: "reset@e2e.test", name: "איפוס (דמו)", role: "warehouse" }]) {
     const user = await db.user.create({ data: { ...u, teamId: "sales", emailVerified: true } });
     await db.account.create({ data: { userId: user.id, accountId: user.id, providerId: "credential", password: hash } });
-    ids[u.role] = user.id;
+    ids[u.role] ??= user.id; // first user of a role is the one the scenarios use
   }
   await db.notification.create({ data: { userId: ids.manager!, eventId: "e2e-sla-l1", channel: "in_app", body: "פנייה ממתינה לטיפול 30 דקות (דמו)" } });
   await db.customer.create({ data: { legalName: "מבני פלדה אופק (דמו)", businessId: "516123452", phoneNormalized: "+972501000001" } });

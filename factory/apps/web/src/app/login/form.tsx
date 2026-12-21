@@ -9,6 +9,8 @@ export function LoginForm() {
   const [step, setStep] = useState<"password" | "totp">("password");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Form actions reset uncontrolled fields; keep the e-mail after a failed attempt so only the password is retyped.
+  const [email, setEmail] = useState("");
 
   async function onPassword(fd: FormData) {
     setBusy(true); setError(null);
@@ -33,7 +35,7 @@ export function LoginForm() {
   return step === "password" ? (
     <form action={onPassword} className="space-y-4">
       <label className="block space-y-1"><span className="text-sm">אימייל</span>
-        <input name="email" type="email" required autoComplete="username" dir="ltr" className={input} /></label>
+        <input name="email" type="email" required autoComplete="username" dir="ltr" className={input} value={email} onChange={(e) => setEmail(e.target.value)} /></label>
       <label className="block space-y-1"><span className="text-sm">סיסמה</span>
         <input name="password" type="password" required autoComplete="current-password" dir="ltr" className={input} /></label>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}
