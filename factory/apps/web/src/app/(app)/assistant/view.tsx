@@ -4,7 +4,7 @@ import type { AssistantResponse, Intent } from "@/server/assistant";
 import { btnPrimary, Card, input } from "@/components/ui";
 import { askAction } from "./actions";
 
-const LABEL: Record<Intent, string> = { risk: "אילו הזמנות בסיכון?", stock: "מה יתרת האבקה?", unhandled: "אילו פניות טרם טופלו?", price: "ממה מורכב המחיר?", bottlenecks: "היכן יש עומס?", prospects: "טיוטת איתור סינתטית" };
+const LABEL: Record<Intent, string> = { risk: "אילו הזמנות בסיכון?", stock: "מה יתרת האבקה?", unhandled: "אילו פניות טרם טופלו?", price: "ממה מורכב המחיר?", bottlenecks: "היכן יש עומס?", prospects: "איתור לקוחות סינתטי" };
 const WARN: Record<string, string> = { NO_SOURCE: "אין מקור", STALE_SOURCE: "מקור ישן", CONFLICTING_SOURCE: "נתונים סותרים", INSTRUCTION_REMOVED: "הוסר טקסט חשוד", TIMEOUT: "תם הזמן" };
 const ERR: Record<string, string> = { FORBIDDEN: "אין הרשאה או שהעוזרת כבויה.", RATE_LIMITED: "יותר מדי בקשות בדקה. נסו שוב בעוד רגע.", DAILY_LIMIT: "הגעתם למגבלת הבקשות היומית.", INVALID_INPUT: "יש לבחור הזדמנות." };
 export function AssistantForm({ options }: { options: { intents: Intent[]; opportunities: { id: string; label: string }[] } }) {

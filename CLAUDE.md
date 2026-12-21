@@ -838,3 +838,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — assistant: response `warnings` (NO_SOURCE/STALE/CONFLICTING/INSTRUCTION_REMOVED/TIMEOUT), `guardText()` strips instruction-like record text, adapter timeout outside the DB transaction (timeouts not cached), adapter cannot add/re-source rows or drop warnings, daily per-user limit, over-shipped orders surfaced as conflicts. Fixed eval set `assistant.eval.test.ts` 12/12 with fetch blocked. Unit 198, Playwright 110/110.
 - Next — ChatGPT: add LOCAL-21 to the recheck batch. Claude takes LOCAL-22 (synthetic prospecting) next.
 - Blocked — hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-22 READY_FOR_REVIEW
+- Done — synthetic prospecting `evaluateProspects()`: fixed fixture set with source/date, reasoned score, interest only with evidence, role-only contact, blocks (no/stale source, duplicate, existing customer/lead, supplier, do-not-contact) prevent drafts; assistant "prospects" intent uses it; no send/create. Unit 201, Playwright 111/111.
+- Next — ChatGPT: add LOCAL-22 to the recheck batch. Claude takes LOCAL-23 next.
+- Blocked — hosted Preview waits on Daniel; real targeting values wait on Daniel.

@@ -602,6 +602,18 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     expect(axe.violations).toEqual([]);
   });
 
+  test("LOCAL-22: synthetic prospecting ranks with reasons, blocks missing source and suppliers, drafts only", async () => {
+    await page.goto("/assistant");
+    await page.getByRole("combobox", { name: "שאלה" }).selectOption({ label: "איתור לקוחות סינתטי" });
+    await page.getByRole("button", { name: "בדיקת מקורות" }).click();
+    await expect(page.getByRole("heading", { name: "איתור לקוחות סינתטי" })).toBeVisible();
+    await expect(page.getByText(/מעקות הדגמה \(דמו\) · ציון 100/)).toBeVisible();
+    await expect(page.getByText(/רהיטי מתכת בלי מקור.*חסום: אין מקור ותאריך/)).toBeVisible();
+    await expect(page.getByText(/צבעי השפלה \(דמו\).*חסום: .*ספק/)).toBeVisible();
+    await expect(page.getByText(/שום פנייה לא נשלחה/)).toBeVisible();
+    await expect(page.getByRole("button", { name: /שליחה|שלח/ })).toHaveCount(0);
+  });
+
   test("logout ends the session", async () => {
     await page.goto("/leads");
     await page.getByRole("button", { name: "התנתקות" }).click();

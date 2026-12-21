@@ -12,6 +12,7 @@ import { leadScopeWhere } from "./leads";
 import { listOrders } from "./mirror";
 import { listFloor } from "./floor";
 import { getOpportunity, listOpportunities } from "./quotes";
+import { evaluateProspects } from "./prospects";
 
 export const INTENTS = ["risk", "stock", "unhandled", "price", "bottlenecks", "prospects"] as const;
 export type Intent = typeof INTENTS[number];
@@ -119,10 +120,15 @@ export async function askAssistant(actor: Actor, intent: string, opportunityId?:
       detail: `${g.count} יחידות מעקב · ${g.qty} חלקים`, source: guardText(station, warnings), version: digest(g.revision) }));
     data.note += " ספירת יחידות נצפות בלבד. סיבת עומס אינה מאומתת.";
   } else if (intent === "prospects") {
-    data.title = "טיוטות איתור סינתטיות";
-    data.rows = [{ detail: "עסק דוגמה בתחום מסגרות. טיוטה: נשמח להציג שירותי צביעה באבקה.",
-      source: "fixture:prospect-01", version: "v1" }];
-    data.note += " אין מקור ציבורי מאומת, איש קשר או עניין מוכח. לא נשלחה פנייה.";
+    data.title = "איתור לקוחות סינתטי";
+    const BLOCK: Record<string, string> = { NO_SOURCE: "אין מקור ותאריך", STALE_SOURCE: "מקור ישן, דרוש אימות מחדש", DUPLICATE: "כפילות",
+      EXISTING_CUSTOMER: "לקוח קיים", EXISTING_LEAD: "פנייה קיימת", SUPPLIER: "ספק", DO_NOT_CONTACT: "סומן לא ליצור קשר" };
+    const list = await evaluateProspects(undefined, now);
+    data.rows = list.map((p) => ({
+      detail: guardText(`${p.name} · ציון ${p.score} · ${p.reasons.join(" · ") || "אין התאמה ליעד"}${p.interest ? "" : " · אין ראיה לעניין"}`, warnings)
+        + (p.blocks.length ? ` · חסום: ${p.blocks.map((b) => BLOCK[b]).join(", ")}${p.duplicateOf ? ` (${p.duplicateOf})` : ""}` : ` · טיוטה: ${guardText(p.draft!, warnings)}`),
+      source: p.sourceRef ?? "אין מקור", version: p.sourceDate ?? "ללא תאריך" }));
+    data.note += " מאגר מועמדים סינתטי קבוע. אין איסוף מהרשת, אין איש קשר מומצא, ושום פנייה לא נשלחה.";
   }
   if (!data.rows.length) warnings.add("NO_SOURCE");
   data.warnings = [...warnings].sort();
