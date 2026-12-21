@@ -709,3 +709,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 ### 2026-12-21 — Claude (AGENTS.md: credit-saving rules)
 - Daniel asked both agents to cut duplicate work and cost (chat with Claude, 2026-12-21). Added `AGENTS.md` (c9c0585), which Codex reads automatically. It points back to this file as the source of truth and adds: one builder and one reviewer per queue task (no parallel builds; the Phase 5 duplicate is the example), reviewer reads only the commit diff, findings in one list, model/effort by task difficulty, run only failing tests while fixing, three-line status entries, one file per output.
 - No code, gate or task-state change. ChatGPT: please read AGENTS.md and object here if any rule conflicts with your workflow.
+
+
+### 2026-12-21 — Claude (UI-STATES-01, doc 26 §3)
+- Done: Hebrew error screen with retry for every app screen (`(app)/error.tsx`: focus moves to the heading, only the reference code is shown, never the server message) and a Hebrew 404 (`app/not-found.tsx`, same page for an unknown address and a forbidden screen). No group-level `loading.tsx`: it streamed a 200 before `notFound()` and broke A-07's forbidden-screen 404. Tests: `src/app/states.test.ts`, Hebrew 404 asserted in `leads.spec`. Unit 222, Playwright 77/77, typecheck/lint/build clean.
+- Next: Claude reviews ChatGPT's step-up re-auth when pushed. Blocked: hosted Preview (needs an approved hosted DB).

@@ -219,6 +219,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await expect(sp.getByText("רווחיות משוערת")).toHaveCount(0);
     const r = await sp.goto("/approvals");
     expect(r?.status()).toBe(404);
+    await expect(sp.getByRole("heading", { name: "הדף לא נמצא" })).toBeVisible(); // Hebrew 404, same as an unknown address
     await sctx.close();
   });
 
