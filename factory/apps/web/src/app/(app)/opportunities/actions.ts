@@ -4,6 +4,8 @@ import { z } from "zod";
 import { LOST_REASONS, type LineInput } from "@yc/domain";
 import { requireActor } from "@/lib/session";
 import { HttpError } from "@/server/errors";
+import { authorize } from "@/server/actor";
+import { requireReauthentication } from "@/server/reauth";
 import * as quotes from "@/server/quotes";
 
 export type ActionResult = { error?: string; ok?: boolean };
@@ -76,5 +78,12 @@ export async function stageAction(_: ActionResult, fd: FormData) {
 }
 export async function decideAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
-  return run(() => quotes.decideApproval(a, s(fd, "approvalId"), s(fd, "decision") === "approve", s(fd, "note").trim() || null), "/approvals");
+  const decision = s(fd, "decision");
+  if (decision !== "approve" && decision !== "reject") return { error: "INVALID_INPUT" };
+  return run(async () => {
+    authorize(a, "approvals", "decide");
+    authorize(a, "quotes", "approve");
+    await requireReauthentication(a, s(fd, "reauthCode"), "approval.decide");
+    return quotes.decideApproval(a, s(fd, "approvalId"), decision === "approve", s(fd, "note").trim() || null);
+  }, "/approvals");
 }

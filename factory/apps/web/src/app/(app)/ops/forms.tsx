@@ -1,6 +1,7 @@
 "use client";
 import { useActionState, useState } from "react";
 import { ROLES } from "@yc/domain";
+import { ReauthField } from "@/components/reauth-field";
 import { ERROR_LABEL, ROLE_LABEL } from "@/lib/labels";
 import { btnGhost, btnPrimary, input } from "@/components/ui";
 import { addPriceAction, deactivateAction, inviteAction, linkDocumentAction, retryAction, syncNowAction, type OpsResult } from "./actions";
@@ -69,7 +70,7 @@ export function InviteForm() {
   const [copied, setCopied] = useState(false);
   return (
     <div className="space-y-2">
-      <form action={act} className="grid gap-2 md:grid-cols-[2fr_1fr_auto] md:items-end">
+      <form action={act} className="grid gap-2 md:grid-cols-[2fr_1fr_1fr_auto] md:items-end">
         <label className="text-sm">אימייל<input name="email" type="email" required dir="ltr" className={input} autoComplete="off" /></label>
         <label className="text-sm">תפקיד
           <select name="role" required defaultValue="" className={input}>
@@ -77,6 +78,7 @@ export function InviteForm() {
             {ROLES.map((x) => <option key={x} value={x}>{ROLE_LABEL[x] ?? x}</option>)}
           </select>
         </label>
+        <ReauthField />
         <button className={btnPrimary} disabled={pending}>יצירת הזמנה</button>
       </form>
       <Err code={r.error} />
@@ -99,6 +101,7 @@ export function DeactivateButton({ userId, name }: { userId: string; name: strin
     <form action={act} className="flex flex-wrap items-center gap-2">
       <input type="hidden" name="userId" value={userId} />
       <span className="text-sm">להשבית את {name}? החיבורים ינותקו והפניות הפתוחות ישוחררו.</span>
+      <ReauthField />
       <button className={btnPrimary} disabled={pending}>אישור השבתה</button>
       <button type="button" className={btnGhost} onClick={() => setConfirm(false)}>ביטול</button>
       <Err code={r.error} />

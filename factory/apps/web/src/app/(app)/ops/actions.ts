@@ -4,6 +4,8 @@ import { headers } from "next/headers";
 import { z } from "zod";
 import { requireActor } from "@/lib/session";
 import { HttpError } from "@/server/errors";
+import { authorize } from "@/server/actor";
+import { requireReauthentication } from "@/server/reauth";
 import { requestRetry, requestSync } from "@/server/integration";
 import { addSupplierPrice } from "@/server/suppliers";
 import { createInvitation, deactivateUser } from "@/server/users";
@@ -70,6 +72,8 @@ export async function addPriceAction(_: OpsResult, fd: FormData) {
 export async function inviteAction(_: OpsResult, fd: FormData): Promise<OpsResult> {
   const a = await requireActor();
   try {
+    authorize(a, "users", "invite");
+    await requireReauthentication(a, s(fd, "reauthCode"), "user.invite");
     const { token } = await createInvitation(a, s(fd, "email"), s(fd, "role"));
     const h = await headers();
     const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host") ?? "localhost"}`;
@@ -82,7 +86,11 @@ export async function inviteAction(_: OpsResult, fd: FormData): Promise<OpsResul
 }
 export async function deactivateAction(_: OpsResult, fd: FormData) {
   const a = await requireActor();
-  return run(() => deactivateUser(a, s(fd, "userId")), "/users");
+  return run(async () => {
+    authorize(a, "users", "deactivate");
+    await requireReauthentication(a, s(fd, "reauthCode"), "user.deactivate");
+    return deactivateUser(a, s(fd, "userId"));
+  }, "/users");
 }
 export async function linkDocumentAction(_: OpsResult, fd: FormData) {
   const a = await requireActor();

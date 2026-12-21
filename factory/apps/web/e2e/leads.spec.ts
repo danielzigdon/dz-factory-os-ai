@@ -4,6 +4,16 @@ import { LEAD, MANAGER, OPP, PASSWORD, SALES } from "./fixtures";
 import { totp } from "./totp";
 
 let secret = "";
+let lastReauth = "";
+async function nextReauthCode() {
+  let code = totp(secret);
+  while (code === lastReauth) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    code = totp(secret);
+  }
+  lastReauth = code;
+  return code;
+}
 // One manager session for the whole file: Better Auth rate-limits sign-in (3 per 10 s), so tests share it.
 let ctx: BrowserContext;
 let page: Page;
@@ -178,6 +188,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await page.getByRole("button", { name: "הגשה לאישור" }).click();
     await expect(page.getByText(/ממתינה לאישור מנהל: הנחה מעל 10%/)).toBeVisible();
     await page.getByRole("navigation", { name: "ניווט ראשי" }).getByRole("link", { name: "אישורים" }).click();
+    await page.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
     await page.getByRole("button", { name: rx(`אישור: ${OPP.managed}`) }).click();
     await expect(page.getByText("אין הצעות שממתינות לאישור.")).toBeVisible();
     await page.goto("/opportunities");
@@ -294,9 +305,11 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
   });
 
   test("S11/A-02: invite a user, accept once, sign in, then deactivate", async ({ browser }) => {
+    test.setTimeout(90_000);
     await page.goto("/users");
     await page.getByLabel("אימייל").fill("new.sales@e2e.test");
     await page.getByLabel("תפקיד").selectOption({ label: "מכירות" });
+    await page.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
     await page.getByRole("button", { name: "יצירת הזמנה" }).click();
     const link = (await page.locator("code[dir=ltr]").innerText()).trim();
     expect(link).toMatch(/\/invite\/[\w-]{20,}$/);
@@ -322,6 +335,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await page.reload();
     const row = page.getByRole("listitem").filter({ hasText: "new.sales@e2e.test" });
     await row.getByRole("button", { name: /השבתת/ }).click();
+    await row.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
     await row.getByRole("button", { name: "אישור השבתה" }).click();
     await expect(page.getByRole("listitem").filter({ hasText: "new.sales@e2e.test" }).getByText("מושבת")).toBeVisible();
     await ip.goto("/leads");

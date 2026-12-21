@@ -19,6 +19,7 @@
 | [14-design-01-preview.md](14-design-01-preview.md) | הפעלת האבטיפוס (Windows) ומה לנסות |
 | [26-factory-os-full-spec-review.md](26-factory-os-full-spec-review.md) | אפיון משולב וביקורת, גרסה 0.5 |
 | [27-factory-floor-scan-evidence.md](27-factory-floor-scan-evidence.md) | דף תצפית ומקרי קבלה סינתטיים לסריקת רצפה וקליטה |
+| [28-local-coverage-backlog.md](28-local-coverage-backlog.md) | פערי מימוש ובדיקות מקומיות, עם מקורות ותנאי קבלה |
 
 **סדר עדיפות במקרה של סתירה:** 08 גובר על 03/05, ואלה גוברים על 00.
 

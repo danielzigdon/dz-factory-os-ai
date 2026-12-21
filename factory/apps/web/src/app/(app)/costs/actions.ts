@@ -3,6 +3,8 @@ import { revalidatePath } from "next/cache";
 import { requireActor } from "@/lib/session";
 import { COST_CATEGORIES, createCostSheet, decideCostSheet } from "@/server/costs";
 import { HttpError } from "@/server/errors";
+import { authorize } from "@/server/actor";
+import { requireReauthentication } from "@/server/reauth";
 import type { MutationResult } from "../floor-actions";
 
 async function run(fn: () => Promise<unknown>): Promise<MutationResult> {
@@ -19,5 +21,11 @@ export async function submitCost(_: MutationResult, f: FormData) {
 }
 export async function decideCost(_: MutationResult, f: FormData) {
   const actor = await requireActor();
-  return run(() => decideCostSheet(actor, String(f.get("id") ?? ""), f.get("approve") === "yes"));
+  return run(async () => {
+    authorize(actor, "cost", "approve");
+    const decision = f.get("approve");
+    if (decision !== "yes" && decision !== "no") throw new HttpError(400, "INVALID_INPUT");
+    await requireReauthentication(actor, String(f.get("reauthCode") ?? ""), "cost.decide");
+    return decideCostSheet(actor, String(f.get("id") ?? ""), decision === "yes");
+  });
 }

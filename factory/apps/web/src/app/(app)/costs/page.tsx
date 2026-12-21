@@ -3,6 +3,7 @@ import { grantFor } from "@yc/domain";
 import { requireActor } from "@/lib/session";
 import { COST_CATEGORIES, costOverview, type CostEntry } from "@/server/costs";
 import { Card, Pill, input } from "@/components/ui";
+import { ReauthField } from "@/components/reauth-field";
 import { fmtMoney } from "@/lib/labels";
 import { MutationForm } from "../floor-form";
 import { submitCost, decideCost } from "./actions";
@@ -35,6 +36,7 @@ export default async function CostsPage() {
       {r.sheet && <ul className="text-sm">{(r.sheet.entries as unknown as CostEntry[]).map((e) => <li key={e.category}>{LABEL[e.category]} · {fmtMoney(e.amount)} · {e.source}</li>)}</ul>}
       {approve && r.sheet?.status === "REVIEW" && <MutationForm action={decideCost} label="שמירת החלטה">
         <input type="hidden" name="id" value={r.sheet.id} />
+        <ReauthField />
         <label className="block text-sm">החלטה<select name="approve" className={input}><option value="yes">אישור</option><option value="no">דחייה</option></select></label>
       </MutationForm>}
     </Card>)}

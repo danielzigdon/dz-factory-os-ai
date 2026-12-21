@@ -4,6 +4,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { LOST_REASONS, LOST_REASON_LABEL, type LineInput, type QuoteCalc } from "@yc/domain";
 import { APPROVAL_REASON_LABEL, COMPLEXITY_LABEL, CONFIDENCE_LABEL, ERROR_LABEL, fmtMoney } from "@/lib/labels";
 import { btnGhost, btnPrimary, input } from "@/components/ui";
+import { ReauthField } from "@/components/reauth-field";
 import { createQuoteAction, decideAction, previewAction, quoteStepAction, saveQuoteAction, stageAction, type ActionResult } from "./actions";
 
 const init: ActionResult = {};
@@ -162,9 +163,10 @@ export function StageForm({ opportunityId, canNegotiate }: { opportunityId: stri
 export function DecideForm({ approvalId, label }: { approvalId: string; label: string }) {
   const [r, act, pending] = useActionState(decideAction, init);
   return (
-    <form action={act} className="grid gap-2 md:grid-cols-[1fr_auto_auto] md:items-end">
+    <form action={act} className="grid gap-2 md:grid-cols-[1fr_1fr_auto_auto] md:items-end">
       <input type="hidden" name="approvalId" value={approvalId} />
       <label className="text-sm">הערה (לא חובה)<input name="note" maxLength={500} className={input} /></label>
+      <ReauthField />
       <button name="decision" value="approve" className={btnPrimary} disabled={pending} aria-label={`אישור: ${label}`}>אישור</button>
       <button name="decision" value="reject" className={btnGhost} disabled={pending} aria-label={`דחייה: ${label}`}>דחייה</button>
       <Err code={r.error} />
