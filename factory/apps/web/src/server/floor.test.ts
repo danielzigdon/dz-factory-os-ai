@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { db } from "./db";
 import { resetDb } from "@/test/helpers";
-import { applyFloorAction, assignCarrier, loadFloorExercise, receiveUnit, resolveFloor, type FloorAction } from "./floor";
+import { applyFloorAction, assignCarrier, floorUnitDetails, loadFloorExercise, mergeUnits, receiveUnit, resolveFloor, type FloorAction } from "./floor";
 import { readFloorPhoto, saveFloorPhoto } from "./floor-photos";
 import { readBoard } from "./board";
 import { labelQrPath } from "@/lib/label-qr";
@@ -133,5 +133,85 @@ describe("floor acceptance", () => {
     const id = await saveFloorPhoto(lead, b, null, new File([new Uint8Array(png)], "x.png", { type: "image/png" }));
     await expect(readFloorPhoto(tv, id)).rejects.toMatchObject({ status: 403 });
     expect((await readFloorPhoto(lead, id)).length).toBeGreaterThan(0);
+  });
+});
+
+describe("LOCAL-12 many-to-many units, merge, split and recoat", () => {
+  const merge = (ids: string[], label = "FU-AB", revision = 1) => mergeUnits(lead, { requestId: randomUUID(), units: ids.map((id) => ({ id, revision })), label });
+  const sources = async (id: string) => (await db.floorUnitSource.findMany({ where: { unitId: id }, orderBy: { lineNo: "asc" } })).map((s) => [s.lineNo, s.quantity]);
+
+  it("10 of line 1 and 14 of line 2 (same SKU) merge into one unit of 24 that keeps each line's count", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A"), b = await receive(d);
+    const { unitId } = await merge([a, b]);
+    expect(await db.floorUnit.findUniqueOrThrow({ where: { id: unitId } })).toMatchObject({ quantity: 24, sku: "PART-01", state: "PENDING" });
+    expect(await sources(unitId)).toEqual([[1, 10], [2, 14]]);
+    for (const id of [a, b]) expect(await db.floorUnit.findUniqueOrThrow({ where: { id } })).toMatchObject({ state: "MERGED", revision: 2 });
+    expect(await db.floorUnitLink.count({ where: { toId: unitId, kind: "merge" } })).toBe(2);
+    // No double count: the lines are full, the merged unit counts once, the old ones are closed.
+    await expect(receive(d, 1, 1, "FU-EXTRA")).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
+    await expect(applyFloorAction(lead, command(a, "move", { station: "PREP", revision: 2 }))).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+    const details = await floorUnitDetails(lead, unitId);
+    expect(details.linksIn.map((l) => l.from.label).sort()).toEqual(["FU-A", "FU-B"]);
+  });
+
+  it("a replayed merge returns the first result; a stale revision or a different state is refused", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A"), b = await receive(d);
+    const req = { requestId: randomUUID(), units: [{ id: a, revision: 1 }, { id: b, revision: 1 }], label: "FU-AB" };
+    const first = await mergeUnits(lead, req);
+    expect(await mergeUnits(lead, { ...req, units: [...req.units].reverse() })).toEqual(first);
+    expect(await db.floorUnit.count({ where: { label: "FU-AB" } })).toBe(1);
+
+    const d2 = await db.floorUnit.findUniqueOrThrow({ where: { id: first.unitId } });
+    const s1 = await applyFloorAction(lead, command(d2.id, "split", { quantity: 0, sourceQuantities: [{ lineNo: 1, quantity: 4 }, { lineNo: 2, quantity: 6 }] }))
+      .catch((e) => e);
+    expect(s1).toMatchObject({ code: "QUANTITY_EXCEEDED" }); // quantity must equal the breakdown; the action sets it
+    const [x, y] = (await applyFloorAction(lead, command(d2.id, "split", { quantity: 10, sourceQuantities: [{ lineNo: 1, quantity: 4 }, { lineNo: 2, quantity: 6 }] }))).children!;
+    await applyFloorAction(quality, command(x!, "hold", { reason: "בדיקה (דמו)" }));
+    await expect(merge([x!, y!], "FU-XY")).rejects.toMatchObject({ code: "STALE_VERSION" }); // x is at revision 2 now
+    await expect(mergeUnits(lead, { requestId: randomUUID(), units: [{ id: x!, revision: 2 }, { id: y!, revision: 1 }], label: "FU-XY" }))
+      .rejects.toMatchObject({ code: "MERGE_DIFFERENT_STATE" });
+  });
+
+  it("splitting a mixed unit needs the per-line breakdown and conserves every line", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A"), b = await receive(d);
+    const { unitId } = await merge([a, b]);
+    await expect(applyFloorAction(lead, command(unitId, "split", { quantity: 5 }))).rejects.toMatchObject({ code: "SOURCE_BREAKDOWN_REQUIRED" });
+    await expect(applyFloorAction(lead, command(unitId, "split", { quantity: 12, sourceQuantities: [{ lineNo: 1, quantity: 11 }, { lineNo: 2, quantity: 1 }] })))
+      .rejects.toMatchObject({ code: "SOURCE_BREAKDOWN_INVALID" });
+    const r = await applyFloorAction(lead, command(unitId, "split", { quantity: 7, sourceQuantities: [{ lineNo: 1, quantity: 3 }, { lineNo: 2, quantity: 4 }] }));
+    const [c1, c2] = r.children!;
+    expect(await sources(c1!)).toEqual([[1, 3], [2, 4]]);
+    expect(await sources(c2!)).toEqual([[1, 7], [2, 10]]);
+    expect(await db.floorUnitLink.count({ where: { fromId: unitId, kind: "split" } })).toBe(2);
+    await expect(receive(d, 2, 1, "FU-EXTRA")).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
+  });
+
+  it("merge refuses another order, another item, a changed source version and a used label", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A"), b = await receive(d);
+    await expect(merge([a, b], "FU-A")).rejects.toMatchObject({ code: "LABEL_EXISTS" });
+    await expect(merge([a])).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    const v = await db.floorDocumentVersion.findFirstOrThrow({ where: { documentId: d } });
+    await db.floorDocumentVersion.create({ data: { documentId: d, version: 2, lines: v.lines! } });
+    await db.floorDocument.update({ where: { id: d }, data: { version: 2 } });
+    await expect(merge([a, b])).rejects.toMatchObject({ code: "SOURCE_CHANGED" });
+    expect(await db.floorUnit.count({ where: { state: "MERGED" } })).toBe(0);
+  });
+
+  it("a merge across documents is refused", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A");
+    const other = await db.floorDocument.create({ data: { source: "mock", company: "DEMO-A", kind: "order", direction: "inbound", externalNo: "SO-DEMO-25", version: 1 } });
+    const v = await db.floorDocumentVersion.findFirstOrThrow({ where: { documentId: d } });
+    await db.floorDocumentVersion.create({ data: { documentId: other.id, version: 1, lines: v.lines! } });
+    const c = await receive(other.id, 1, 5, "FU-C");
+    await expect(merge([a, c])).rejects.toMatchObject({ code: "MERGE_DIFFERENT_ORDER" });
+  });
+
+  it("recoat: a rework opens the next coating round with its reason kept", async () => {
+    const d = await setup(), b = await receive(d);
+    await applyFloorAction(quality, command(b, "release", { reason: "עבר (דמו)" }));
+    await applyFloorAction(quality, { ...command(b, "rework", { reason: "קילוף צבע (דמו)" }), revision: 2 });
+    expect(await db.floorUnit.findUniqueOrThrow({ where: { id: b } })).toMatchObject({ state: "PENDING", coatRound: 2, revision: 3 });
+    const ev = await db.auditEvent.findFirstOrThrow({ where: { entityId: b, action: "rework" } });
+    expect(ev.beforeAfter).toMatchObject({ after: { reason: "קילוף צבע (דמו)", coatRound: 2 } });
   });
 });

@@ -6,7 +6,7 @@ import { requireActor } from "@/lib/session";
 import { listFloor, resolveFloor, type FloorLine } from "@/server/floor";
 import { HttpError } from "@/server/errors";
 import { Card, Pill, input } from "@/components/ui";
-import { loadExerciseAction, receiveUnitAction } from "../floor-actions";
+import { loadExerciseAction, mergeAction, receiveUnitAction } from "../floor-actions";
 import { MutationForm } from "../floor-form";
 import { Scanner } from "./scanner";
 
@@ -23,6 +23,7 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
   }
   const showReceive = grantFor(actor.role, "production", "update") === "all";
   const selectedDocs = found?.docs ?? [];
+  const mergeable = can("production", "update") ? units.filter((u) => ["PENDING", "RELEASED"].includes(u.state)) : [];
   return <div className="space-y-4">
     <h1 className="text-2xl font-bold">עמדת סריקה</h1>
     <p className="text-sm text-text-secondary">הסריקה מזהה בלבד. כל דיווח דורש בחירה ואישור של השרת. הנתונים סינתטיים.</p>
@@ -62,5 +63,14 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
         <Link className="underline" href={`/floor/unit/${u.id}`}>{u.label}</Link><span>{u.sku} · {u.quantity}</span><Pill>{u.state}</Pill>
       </li>)}</ul> : <p className="text-sm text-text-secondary">אין יחידות מוצגות.</p>}
     </Card>
+    {mergeable.length > 1 && <Card className="space-y-2"><h2 className="font-semibold">איחוד יחידות לנשא אחד</h2>
+      <p className="text-sm text-text-secondary">רק מאותה הזמנה, אותו מק״ט, אותו גימור ואותו מצב. הספירה לכל שורה נשמרת.</p>
+      <MutationForm action={mergeAction} initialId={randomUUID()} label="אישור איחוד">
+        <fieldset className="space-y-1"><legend className="text-sm">יחידות לאיחוד</legend>
+          {mergeable.map((u) => <label key={u.id} className="flex items-center gap-2 text-sm"><input type="checkbox" name="unit" value={`${u.id}:${u.revision}`} />{u.label} · {u.sku} · {u.quantity} · {u.state}</label>)}
+        </fieldset>
+        <label className="block text-sm">מזהה היחידה המאוחדת<input name="label" required dir="ltr" className={input} placeholder="FU-DEMO-24" /></label>
+      </MutationForm>
+    </Card>}
   </div>;
 }

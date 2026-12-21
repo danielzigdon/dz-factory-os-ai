@@ -17,6 +17,9 @@ const LINES: FloorLine[] = [
 ];
 const COMPANY = "DEMO-A";
 export const STATIONS = ["RECEIVING", "PREP", "COATING", "COOLING", "QUALITY", "PACKING"] as const;
+/** A unit in one of these states has been superseded (split, merged) or left the plant; it takes no further action. */
+export const CLOSED_STATES = ["SPLIT", "MERGED", "SHIPPED"] as const;
+const SUPERSEDED = ["SPLIT", "MERGED"];
 const hash = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 const validId = (s: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
 const positive = (n: number) => Number.isSafeInteger(n) && n > 0 && n <= 1_000_000;
@@ -49,12 +52,29 @@ function docAllowed(d: { source: string; company: string }) {
 async function getLockedUnit(tx: Tx, id: string, actor: Actor) {
   if (!validId(id)) throw badRequest("NOT_FOUND");
   await tx.$queryRaw`SELECT id FROM floor_units WHERE id = ${id}::uuid FOR UPDATE`;
-  const u = await tx.floorUnit.findUnique({ where: { id }, include: { document: true } });
+  const u = await tx.floorUnit.findUnique({ where: { id }, include: { document: true, sources: { orderBy: { lineNo: "asc" } } } });
   if (!u) throw badRequest("NOT_FOUND");
   unitRead(actor, u);
-  const versions = await db.floorDocumentVersion.findMany({ where: { documentId: u.documentId, version: { in: [u.sourceVersion, u.document.version] } } });
-  const sourceLines = versions.map((v) => ({ version: v.version, line: (v.lines as unknown as FloorLine[]).find((l) => l.lineNo === u.lineNo) ?? null }));
-  return { ...u, sourceLines };
+  return u;
+}
+/** Per-line pieces already on the floor: sources of units that were not superseded by a split or merge. */
+async function countedByLine(tx: Tx, documentId: string) {
+  const rows = await tx.floorUnitSource.groupBy({ by: ["lineNo"], where: { unit: { documentId, state: { notIn: SUPERSEDED } } }, _sum: { quantity: true } });
+  return new Map(rows.map((r) => [r.lineNo, r._sum.quantity ?? 0]));
+}
+/** Every source line must still exist in the current version as a physical line of the unit's SKU. */
+async function currentSourceLines(tx: Tx, d: { id: string; version: number }, sources: { lineNo: number }[], sku: string) {
+  const lines = await linesAt(tx, d.id, d.version);
+  return sources.map((src) => {
+    const line = lines.find((l) => l.lineNo === src.lineNo);
+    if (!line || !line.physical) throw badRequest("PHYSICAL_LINE_REQUIRED");
+    if (line.sku !== sku) throw conflict("SOURCE_CHANGED");
+    return line;
+  });
+}
+async function sourceLinesFor(documentId: string, versions: number[], lineNos: number[]) {
+  const rows = await db.floorDocumentVersion.findMany({ where: { documentId, version: { in: [...new Set(versions)] } } });
+  return rows.map((v) => ({ version: v.version, lines: (v.lines as unknown as FloorLine[]).filter((l) => lineNos.includes(l.lineNo)) }));
 }
 async function linesAt(tx: Pick<Tx, "floorDocumentVersion">, documentId: string, version: number): Promise<FloorLine[]> {
   const row = await tx.floorDocumentVersion.findUnique({ where: { documentId_version: { documentId, version } } });
@@ -141,15 +161,15 @@ export async function receiveUnit(actor: Actor, input: {
     docAllowed(doc);
     if (doc.version !== input.version) throw conflict("SOURCE_CHANGED");
     const line = await currentLine(tx, doc, input.lineNo);
-    const roots = await tx.floorUnit.aggregate({ where: { documentId: doc.id, lineNo: line.lineNo, parentId: null }, _sum: { quantity: true } });
-    if ((roots._sum.quantity ?? 0) + input.quantity > line.quantity) throw conflict("QUANTITY_EXCEEDED");
+    if (((await countedByLine(tx, doc.id)).get(line.lineNo) ?? 0) + input.quantity > line.quantity) throw conflict("QUANTITY_EXCEEDED");
     if (await tx.floorUnit.findUnique({ where: { label } })) throw conflict("LABEL_EXISTS");
     if (input.ownerId) {
       const owner = await tx.user.findFirst({ where: { id: input.ownerId, active: true, role: { in: ["operator", "production_lead"] } } });
       if (!owner) throw badRequest("INVALID_OWNER");
     }
     const u = await tx.floorUnit.create({ data: { label, documentId: doc.id, sourceVersion: doc.version, lineNo: line.lineNo,
-      sku: line.sku, quantity: input.quantity, ownerId: input.ownerId || actor.id } });
+      sku: line.sku, quantity: input.quantity, ownerId: input.ownerId || actor.id,
+      sources: { create: { lineNo: line.lineNo, quantity: input.quantity } } } });
     const result = { unitId: u.id };
     await tx.floorEvent.create({ data: { requestId: input.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: "receive", result } });
     await audit(tx, { actorId: actor.id, entity: "floor_units", entityId: u.id, action: "receive", after: { quantity: u.quantity, lineNo: u.lineNo } });
@@ -161,6 +181,8 @@ export type FloorAction = "move" | "split" | "hold" | "release" | "rework" | "sh
 export interface FloorCommand {
   requestId: string; unitId: string; revision: number; action: FloorAction;
   quantity?: number; station?: string; reason?: string; assignmentId?: string;
+  /** Split of a unit that holds several lines: how many pieces of each line go to the first new unit. */
+  sourceQuantities?: { lineNo: number; quantity: number }[];
 }
 function authorizeCommand(actor: Actor, action: FloorAction, ownerId: string | null) {
   switch (action) {
@@ -190,13 +212,13 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
       if (!a || a.unitId !== u.id || a.endedAt) throw conflict("STALE_ASSIGNMENT");
     }
     if (u.revision !== c.revision) throw conflict("STALE_VERSION");
-    if (u.state === "SPLIT" || u.state === "SHIPPED") throw conflict("INVALID_TRANSITION");
+    if ((CLOSED_STATES as readonly string[]).includes(u.state)) throw conflict("INVALID_TRANSITION");
     await tx.$queryRaw`SELECT id FROM floor_documents WHERE id = ${u.documentId}::uuid FOR SHARE`;
     const document = await tx.floorDocument.findUniqueOrThrow({ where: { id: u.documentId } });
     u.document = document;
-    const line = await currentLine(tx, document, u.lineNo);
+    const lines = await currentSourceLines(tx, document, u.sources, u.sku);
     if (c.action !== "reconfirm" && u.sourceVersion !== u.document.version) throw conflict("SOURCE_CHANGED");
-    let state = u.state, station = u.station;
+    let state = u.state, station = u.station, coatRound = u.coatRound;
     let children: string[] | undefined;
     const reason = ["hold", "release", "rework", "reconfirm"].includes(c.action) ? reasonText(c.reason ?? "") : "";
     if (c.action === "split" || c.action === "ship") {
@@ -215,34 +237,110 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
         state = "RELEASED"; break;
       case "rework":
         if (!["RELEASED", "QUARANTINE"].includes(u.state)) throw conflict("INVALID_TRANSITION");
-        state = "PENDING"; break;
+        // Recoating: the same unit goes round again; the round number and the reason stay in its history.
+        state = "PENDING"; coatRound += 1; break;
       case "ship":
         if (u.state !== "RELEASED") throw conflict("QUALITY_RELEASE_REQUIRED");
         state = "SHIPPED"; break;
       case "split": {
         if (!positive(c.quantity ?? 0) || c.quantity! >= u.quantity) throw conflict("QUANTITY_EXCEEDED");
-        const quantities = [c.quantity!, u.quantity - c.quantity!];
+        const first = splitSources(u.sources, c.quantity!, c.sourceQuantities);
+        const rest = u.sources.map((src) => ({ lineNo: src.lineNo, quantity: src.quantity - (first.find((f) => f.lineNo === src.lineNo)?.quantity ?? 0) }))
+          .filter((x) => x.quantity > 0);
         children = [];
-        for (const quantity of quantities) {
+        for (const part of [first, rest]) {
+          const quantity = part.reduce((n, x) => n + x.quantity, 0);
           const child = await tx.floorUnit.create({ data: { label: "FU-" + randomUUID().toUpperCase(), documentId: u.documentId,
-            sourceVersion: u.sourceVersion, lineNo: u.lineNo, sku: u.sku, quantity, state: u.state, station: u.station, ownerId: u.ownerId, parentId: u.id } });
+            sourceVersion: u.sourceVersion, lineNo: part[0]!.lineNo, sku: u.sku, quantity, state: u.state, station: u.station, coatRound: u.coatRound,
+            ownerId: u.ownerId, parentId: u.id, sources: { create: part } } });
+          await tx.floorUnitLink.create({ data: { fromId: u.id, toId: child.id, kind: "split" } });
           children.push(child.id);
         }
         state = "SPLIT"; break;
       }
-      case "reconfirm":
-        if (u.sourceVersion === u.document.version || line.sku !== u.sku) throw conflict("SOURCE_CHANGED");
-        const roots = await tx.floorUnit.aggregate({ where: { documentId: u.documentId, lineNo: u.lineNo, parentId: null }, _sum: { quantity: true } });
-        if ((roots._sum.quantity ?? 0) > line.quantity) throw conflict("QUANTITY_EXCEEDED");
+      case "reconfirm": {
+        if (u.sourceVersion === u.document.version) throw conflict("SOURCE_CHANGED");
+        const counted = await countedByLine(tx, u.documentId);
+        if (lines.some((l) => (counted.get(l.lineNo) ?? 0) > l.quantity)) throw conflict("QUANTITY_EXCEEDED");
         break;
+      }
     }
-    if (state === "SPLIT" || state === "SHIPPED") await tx.carrierAssignment.updateMany({ where: { unitId: u.id, endedAt: null }, data: { endedAt: new Date() } });
-    await tx.floorUnit.update({ where: { id: u.id }, data: { state, station, revision: { increment: 1 },
+    if ((CLOSED_STATES as readonly string[]).includes(state)) await tx.carrierAssignment.updateMany({ where: { unitId: u.id, endedAt: null }, data: { endedAt: new Date() } });
+    await tx.floorUnit.update({ where: { id: u.id }, data: { state, station, coatRound, revision: { increment: 1 },
       ...(c.action === "reconfirm" ? { sourceVersion: u.document.version } : {}) } });
     const result = { unitId: u.id, ...(children ? { children } : {}) };
     await tx.floorEvent.create({ data: { requestId: c.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: c.action, result } });
     await audit(tx, { actorId: actor.id, entity: "floor_units", entityId: u.id, action: c.action,
-      before: { state: u.state, revision: u.revision }, after: { state, station, reason, children: children ?? [] } });
+      before: { state: u.state, revision: u.revision }, after: { state, station, reason, coatRound, children: children ?? [] } });
+    return result;
+  });
+}
+
+/** Which pieces of each line go to the first unit of a split. One-line units need no breakdown; mixed units must say. */
+function splitSources(sources: { lineNo: number; quantity: number }[], quantity: number, given?: { lineNo: number; quantity: number }[]) {
+  if (sources.length === 1) return [{ lineNo: sources[0]!.lineNo, quantity }];
+  if (!given?.length) throw badRequest("SOURCE_BREAKDOWN_REQUIRED");
+  const seen = new Set<number>();
+  const out = given.filter((g) => g.quantity !== 0).map((g) => {
+    const src = sources.find((x) => x.lineNo === g.lineNo);
+    if (!src || seen.has(g.lineNo) || !Number.isSafeInteger(g.quantity) || g.quantity < 0 || g.quantity > src.quantity) throw badRequest("SOURCE_BREAKDOWN_INVALID");
+    seen.add(g.lineNo);
+    return { lineNo: g.lineNo, quantity: g.quantity };
+  });
+  if (!out.length || out.reduce((n, x) => n + x.quantity, 0) !== quantity) throw badRequest("SOURCE_BREAKDOWN_INVALID");
+  return out.sort((a, b) => a.lineNo - b.lineNo);
+}
+
+/**
+ * LOCAL-12: put several units of one document on one carrier as one unit, e.g. 10 pieces of line 1 and 14 of line 2
+ * (same SKU and finish). The new unit keeps each line's count; the old units are closed as MERGED with a link.
+ */
+export async function mergeUnits(actor: Actor, input: { requestId: string; units: { id: string; revision: number }[]; label: string }) {
+  checkRequest(input.requestId);
+  const label = input.label.trim().toUpperCase();
+  const ids = input.units.map((x) => x.id);
+  if (ids.length < 2 || ids.length > 20 || new Set(ids).size !== ids.length || !ids.every(validId) || !/^[A-Z0-9-]{3,60}$/.test(label)) throw badRequest("INVALID_INPUT");
+  const payloadHash = hash({ actor: actor.id, units: [...input.units].sort((a, b) => a.id.localeCompare(b.id)), label, action: "merge" });
+  return db.$transaction(async (tx) => {
+    await requestLock(tx, input.requestId);
+    const units = [];
+    for (const want of [...input.units].sort((a, b) => a.id.localeCompare(b.id))) { // fixed lock order
+      const u = await getLockedUnit(tx, want.id, actor);
+      authorize(actor, "production", "update", { ownerId: u.ownerId });
+      units.push({ u, revision: want.revision });
+    }
+    const old = await prior(tx, input.requestId, payloadHash, actor);
+    if (old) return old;
+    const [{ u: first }] = units as [typeof units[number]];
+    for (const { u, revision } of units) {
+      if (u.revision !== revision) throw conflict("STALE_VERSION");
+      if (u.documentId !== first.documentId) throw conflict("MERGE_DIFFERENT_ORDER");
+      if (u.sku !== first.sku) throw conflict("MERGE_DIFFERENT_ITEM");
+      if (!["PENDING", "RELEASED"].includes(u.state) || u.state !== first.state || u.station !== first.station || u.coatRound !== first.coatRound) throw conflict("MERGE_DIFFERENT_STATE");
+    }
+    await tx.$queryRaw`SELECT id FROM floor_documents WHERE id = ${first.documentId}::uuid FOR SHARE`;
+    const document = await tx.floorDocument.findUniqueOrThrow({ where: { id: first.documentId } });
+    if (units.some(({ u }) => u.sourceVersion !== document.version)) throw conflict("SOURCE_CHANGED");
+    const allSources = units.flatMap(({ u }) => u.sources);
+    const lines = await currentSourceLines(tx, document, allSources, first.sku);
+    if (new Set(lines.map((l) => l.finish)).size > 1) throw conflict("MERGE_DIFFERENT_FINISH");
+    if (await tx.powderAllocation.findFirst({ where: { unitId: { in: ids }, OR: [{ reservedGrams: { gt: 0 } }, { issuedGrams: { gt: 0 } }] } })) throw conflict("MATERIAL_ALLOCATION_OPEN");
+    if (await tx.floorUnit.findUnique({ where: { label } })) throw conflict("LABEL_EXISTS");
+    const byLine = new Map<number, number>();
+    for (const src of allSources) byLine.set(src.lineNo, (byLine.get(src.lineNo) ?? 0) + src.quantity);
+    const sources = [...byLine].sort((a, b) => a[0] - b[0]).map(([lineNo, quantity]) => ({ lineNo, quantity }));
+    const owners = new Set(units.map(({ u }) => u.ownerId));
+    const merged = await tx.floorUnit.create({ data: { label, documentId: document.id, sourceVersion: document.version, lineNo: sources[0]!.lineNo,
+      sku: first.sku, quantity: sources.reduce((n, x) => n + x.quantity, 0), state: first.state, station: first.station, coatRound: first.coatRound,
+      ownerId: owners.size === 1 ? first.ownerId : actor.id, sources: { create: sources } } });
+    for (const { u } of units) {
+      await tx.floorUnit.update({ where: { id: u.id }, data: { state: "MERGED", revision: { increment: 1 } } });
+      await tx.floorUnitLink.create({ data: { fromId: u.id, toId: merged.id, kind: "merge" } });
+    }
+    await tx.carrierAssignment.updateMany({ where: { unitId: { in: ids }, endedAt: null }, data: { endedAt: new Date() } });
+    const result = { unitId: merged.id, merged: ids };
+    await tx.floorEvent.create({ data: { requestId: input.requestId, payloadHash, actorId: actor.id, unitId: merged.id, action: "merge", result } });
+    await audit(tx, { actorId: actor.id, entity: "floor_units", entityId: merged.id, action: "merge", after: { from: ids, sources } });
     return result;
   });
 }
@@ -260,7 +358,7 @@ export async function assignCarrier(actor: Actor, unitId: string, carrierRaw: st
     const payloadHash = hash({ actor: actor.id, unitId, carrier });
     const old = await prior(tx, requestId, payloadHash, actor);
     if (old) return old;
-    if (["SPLIT", "SHIPPED"].includes(u.state)) throw conflict("INVALID_TRANSITION");
+    if ((CLOSED_STATES as readonly string[]).includes(u.state)) throw conflict("INVALID_TRANSITION");
     await tx.carrierAssignment.updateMany({ where: { carrier, endedAt: null }, data: { endedAt: new Date() } });
     const a = await tx.carrierAssignment.create({ data: { carrier, unitId } });
     const result = { unitId, assignmentId: a.id };
@@ -274,12 +372,12 @@ export async function floorUnitDetails(actor: Actor, id: string) {
   floorRead(actor);
   if (!validId(id)) throw badRequest("NOT_FOUND");
   const u = await db.floorUnit.findUnique({ where: { id }, include: {
-    document: true, events: { orderBy: { createdAt: "desc" } }, children: true,
+    document: true, events: { orderBy: { createdAt: "desc" } }, children: true, sources: { orderBy: { lineNo: "asc" } },
+    linksIn: { include: { from: { select: { id: true, label: true } } } }, linksOut: { include: { to: { select: { id: true, label: true } } } },
     assignments: { orderBy: { startedAt: "desc" } }, photos: { select: { id: true, createdAt: true, assignmentId: true } },
   } });
   if (!u) throw badRequest("NOT_FOUND");
   unitRead(actor, u);
-  const versions = await db.floorDocumentVersion.findMany({ where: { documentId: u.documentId, version: { in: [u.sourceVersion, u.document.version] } } });
-  const sourceLines = versions.map((v) => ({ version: v.version, line: (v.lines as unknown as FloorLine[]).find((l) => l.lineNo === u.lineNo) ?? null }));
+  const sourceLines = await sourceLinesFor(u.documentId, [u.sourceVersion, u.document.version], u.sources.map((x) => x.lineNo));
   return { ...u, sourceLines };
 }

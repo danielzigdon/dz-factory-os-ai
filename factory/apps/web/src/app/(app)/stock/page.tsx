@@ -54,7 +54,7 @@ export default async function StockPage() {
           {approve && [["release","שחרור מהסגר"],["scrap","פסילה"]].map(([v,n]) => <option key={v} value={v}>{n}</option>)}
         </select></label>
         <label className="block text-sm">יחידה לפעולת הקצאה או צריכה<select name="unitId" className={input} defaultValue="">
-          <option value="">ללא יחידה</option>{units.filter((u) => !["SPLIT","SHIPPED"].includes(u.state)).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+          <option value="">ללא יחידה</option>{units.filter((u) => !["SPLIT","MERGED","SHIPPED"].includes(u.state)).map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
         </select></label>
         <label className="block text-sm">גרמים<input name="grams" type="number" min="1" required className={input} /></label>
         <label className="block text-sm">סיבה<input name="reason" minLength={3} required className={input} /></label>

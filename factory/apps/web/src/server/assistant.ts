@@ -81,7 +81,7 @@ export async function askAssistant(actor: Actor, intent: string, opportunityId?:
     data.title = "עומס בתחנות";
     const { units } = await listFloor(actor);
     const groups = new Map<string, { count: number; qty: number; revision: string }>();
-    for (const u of units.filter((u) => !["SPLIT", "SHIPPED"].includes(u.state))) {
+    for (const u of units.filter((u) => !["SPLIT", "MERGED", "SHIPPED"].includes(u.state))) {
       const g = groups.get(u.station) ?? { count: 0, qty: 0, revision: "" };
       g.count++; g.qty += u.quantity; g.revision += `${u.id}:${u.revision};`; groups.set(u.station, g);
     }

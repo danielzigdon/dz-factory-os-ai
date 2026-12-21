@@ -34,7 +34,19 @@ export async function floorAction(_: MutationResult, f: FormData) {
   const a = await requireActor();
   return run(() => floor.applyFloorAction(a, { requestId: str(f, "requestId"), unitId: str(f, "unitId"), revision: num(f, "revision"),
     action: str(f, "action") as floor.FloorAction, quantity: str(f, "quantity") ? num(f, "quantity") : undefined,
-    station: str(f, "station") || undefined, reason: str(f, "reason") || undefined, assignmentId: str(f, "assignmentId") || undefined }));
+    station: str(f, "station") || undefined, reason: str(f, "reason") || undefined, assignmentId: str(f, "assignmentId") || undefined,
+    ...sourceBreakdown(f) }));
+}
+/** LOCAL-12: per-line split fields src-<lineNo>; when present, the split quantity is their sum. */
+function sourceBreakdown(f: FormData) {
+  const parts = [...f.keys()].filter((k) => /^src-\d+$/.test(k)).map((k) => ({ lineNo: Number(k.slice(4)), quantity: str(f, k) === "" ? 0 : num(f, k) }));
+  if (!parts.length) return {};
+  return { sourceQuantities: parts, quantity: parts.reduce((n, p) => n + p.quantity, 0) };
+}
+export async function mergeAction(_: MutationResult, f: FormData) {
+  const a = await requireActor();
+  const units = f.getAll("unit").map(String).map((v) => { const [id, rev] = v.split(":"); return { id: id ?? "", revision: Number(rev) }; });
+  return run(() => floor.mergeUnits(a, { requestId: str(f, "requestId"), units, label: str(f, "label") }));
 }
 export async function carrierAction(_: MutationResult, f: FormData) {
   const a = await requireActor(); return run(() => floor.assignCarrier(a, str(f, "unitId"), str(f, "carrier"), str(f, "requestId")));

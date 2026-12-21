@@ -107,6 +107,36 @@ test.describe.serial("floor and stock workflow", () => {
     await page.clock.runFor(16_000);
     await expect(page.getByRole("status").filter({ hasText: "ההרשאה פגה." })).toBeVisible();
   });
+  test("LOCAL-12 in the UI: line 1 and line 2 merge into one unit that keeps each count, then split by line", async ({ page }) => {
+    await login(page, "floor@e2e.test");
+    await page.goto("/floor");
+    await page.getByLabel("שורת מקור").selectOption("1");
+    await page.getByLabel("מזהה יחידה פיזית").fill("FU-E2E-A");
+    await page.getByLabel("כמות בפועל").fill("10");
+    await page.getByRole("button", { name: "אישור קליטת יחידה" }).click();
+    await expect(page.getByRole("link", { name: "פתיחת היחידה" })).toBeVisible();
+    await page.reload();
+    const merge = page.locator("section").filter({ has: page.getByRole("heading", { name: "איחוד יחידות לנשא אחד" }) });
+    await merge.getByRole("checkbox", { name: /^FU-E2E-A · PART-01 · 10 · PENDING/ }).check();
+    await merge.getByRole("checkbox", { name: /^FU-(?!E2E).* · PENDING$/ }).first().check();
+    await merge.getByLabel("מזהה היחידה המאוחדת").fill("FU-E2E-AB");
+    await merge.getByRole("button", { name: "אישור איחוד" }).click();
+    await merge.getByRole("link", { name: "פתיחת היחידה" }).click();
+    await expect(page.getByRole("heading", { name: "יחידה FU-E2E-AB" })).toBeVisible();
+    const lines = page.getByRole("list", { name: "שורות מקור" });
+    await expect(lines.getByRole("listitem")).toHaveCount(2);
+    await expect(lines).toContainText("שורה 1: 10 יחידות");
+    await expect(page.getByRole("link", { name: "אוחדה מ־FU-E2E-A" })).toBeVisible();
+    const split = page.locator("section").filter({ has: page.getByRole("heading", { name: "פיצול יחידה" }) });
+    await split.getByLabel(/שורה 1/).fill("4");
+    await split.getByLabel(/שורה 2/).fill("2");
+    await split.getByRole("button", { name: "אישור דיווח" }).click();
+    await expect(page.getByText("SPLIT", { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: /^FU-.* · 6$/ }).click();
+    await expect(page.getByRole("list", { name: "שורות מקור" })).toContainText("שורה 1: 4 יחידות");
+    await expect(page.getByRole("list", { name: "שורות מקור" })).toContainText("שורה 2: 2 יחידות");
+  });
+
   test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {
     test.setTimeout(180_000);
     await login(page, "floor@e2e.test");

@@ -735,6 +735,7 @@ model FloorUnit {
   state         String @default("PENDING")
   station       String @default("RECEIVING")
   revision      Int @default(1)
+  coatRound     Int @default(1) @map("coat_round")
   ownerId       String? @map("owner_id") @db.Uuid
   parentId      String? @map("parent_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -744,8 +745,36 @@ model FloorUnit {
   events        FloorEvent[]
   assignments   CarrierAssignment[]
   photos        FloorPhoto[]
+  sources       FloorUnitSource[]
+  linksOut      FloorUnitLink[] @relation("LinkFrom")
+  linksIn       FloorUnitLink[] @relation("LinkTo")
   @@index([documentId, lineNo])
   @@map("floor_units")
+}
+
+// LOCAL-12: a unit may hold pieces of several lines of its document. Split and merge move these counts, never create them.
+model FloorUnitSource {
+  id       String @id @default(uuid()) @db.Uuid
+  unitId   String @map("unit_id") @db.Uuid
+  lineNo   Int @map("line_no")
+  quantity Int
+  unit     FloorUnit @relation(fields: [unitId], references: [id])
+  @@unique([unitId, lineNo])
+  @@map("floor_unit_sources")
+}
+
+// History of split (one → many) and merge (many → one). A superseded unit keeps its events and photos.
+model FloorUnitLink {
+  id        String @id @default(uuid()) @db.Uuid
+  fromId    String @map("from_id") @db.Uuid
+  toId      String @map("to_id") @db.Uuid
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz
+  from      FloorUnit @relation("LinkFrom", fields: [fromId], references: [id])
+  to        FloorUnit @relation("LinkTo", fields: [toId], references: [id])
+  @@unique([fromId, toId])
+  @@index([toId])
+  @@map("floor_unit_links")
 }
 
 model CarrierAssignment {

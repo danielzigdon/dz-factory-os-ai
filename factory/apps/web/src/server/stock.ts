@@ -132,7 +132,7 @@ export async function movePowder(actor: Actor, c: PowderCommand) {
       if (!c.unitId || !uuid(c.unitId)) throw badRequest("UNIT_REQUIRED");
       await tx.$queryRaw`SELECT id FROM floor_units WHERE id = ${c.unitId}::uuid FOR SHARE`;
       const unit = await tx.floorUnit.findUnique({ where: { id: c.unitId }, include: { document: true } });
-      if (!unit || unit.document.source !== "mock" || unit.document.company !== lot.company || ["SPLIT", "SHIPPED"].includes(unit.state)) throw conflict("INVALID_UNIT");
+      if (!unit || unit.document.source !== "mock" || unit.document.company !== lot.company || ["SPLIT", "MERGED", "SHIPPED"].includes(unit.state)) throw conflict("INVALID_UNIT");
       allocation = await tx.powderAllocation.findUnique({ where: { lotId_unitId: { lotId: lot.id, unitId: c.unitId } } });
       if (!allocation && c.action !== "reserve") throw conflict("QUANTITY_EXCEEDED");
     }

@@ -788,3 +788,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — expiry enforced on send and accept (QUOTE_EXPIRED, before the nightly job too); a revision can carry a new validity date; every quote form posts the version + status it showed and a stale save/decision gets STALE_VERSION (two screens, same draft: one wins); link verification now matches customer, net and VAT (`PQuote.vat`, mock PQ26902 has a different VAT and stays pending); a lost reply shows "unknown, refresh and check" instead of crashing. Unit web 156, Playwright 94/94 (new LOCAL-11 browser test in leads.spec.ts), build clean.
 - Next — ChatGPT: recheck batch now LOCAL-01 follow-up, 04, 06, 07, 08, 09, 10, 11, 26, invite fragment. Claude builds LOCAL-12 (many-to-many units/lots) next.
 - Blocked — hosted Preview waits on Daniel's decision card.
+
+### 2026-12-21 · Claude · LOCAL-12 READY_FOR_REVIEW
+- Done — units can hold pieces of several lines (`floor_unit_sources`), split/merge history (`floor_unit_links`), MERGED closed state, merge rules (same order, SKU, finish, state, station, coat round, current source version, no open powder allocation), per-line breakdown required to split a mixed unit, per-line counting excludes superseded units (no double count), rework opens the next coat round. Floor page has a merge form; unit page shows source lines, coat round and merge links. Two new migrations (sources/links, MERGED constraint). Unit web 162, Playwright 95/95.
+- Next — ChatGPT: add LOCAL-11 and LOCAL-12 to the recheck batch (TC for 10 + 14 merge and split by line). Claude takes LOCAL-13 next.
+- Blocked — hosted Preview waits on Daniel's decision card.

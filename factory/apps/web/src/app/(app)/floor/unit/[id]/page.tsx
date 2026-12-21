@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { grantFor, allowed } from "@yc/domain";
 import { requireActor } from "@/lib/session";
-import { floorUnitDetails, STATIONS, type FloorAction } from "@/server/floor";
+import { CLOSED_STATES, floorUnitDetails, STATIONS, type FloorAction } from "@/server/floor";
 import { HttpError } from "@/server/errors";
 import { labelQrPath } from "@/lib/label-qr";
 import { Card, Pill, input } from "@/components/ui";
@@ -20,7 +20,8 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   const { assignment } = await searchParams;
   const current = u.assignments.find((a) => a.id === assignment);
   if (assignment && !current) notFound();
-  const active = !["SPLIT", "SHIPPED"].includes(u.state);
+  const active = !(CLOSED_STATES as readonly string[]).includes(u.state);
+  const multi = u.sources.length > 1;
   const production = allowed(actor, "production", "update", { ownerId: u.ownerId });
   const actions: FloorAction[] = [];
   if (active && u.sourceVersion !== u.document.version) {
@@ -38,16 +39,21 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
     <Link className="underline" href="/floor">חזרה לעמדת הסריקה</Link>
     <h1 className="text-2xl font-bold">יחידה {u.label}</h1>
     <Card className="space-y-2">
-      <p>{u.document.externalNo} · שורה {u.lineNo} · {u.sku} · {u.quantity} יחידות</p>
-      <p>תחנה {u.station} · <Pill>{u.state}</Pill> · גרסה {u.revision}</p>
+      <p>{u.document.externalNo} · {u.sku} · {u.quantity} יחידות</p>
+      <ul aria-label="שורות מקור" className="text-sm">{u.sources.map((s) => <li key={s.lineNo}>שורה {s.lineNo}: {s.quantity} יחידות</li>)}</ul>
+      <p>תחנה {u.station} · <Pill>{u.state}</Pill> · גרסה {u.revision} · מחזור צביעה {u.coatRound}</p>
       <p className="text-sm text-text-secondary">גרסת מקור {u.sourceVersion} מתוך {u.document.version}</p>
       {u.sourceVersion !== u.document.version && <div role="alert" className="text-warning">
         <p>גרסת המקור השתנתה. יש לבדוק את השורה לפני דיווח נוסף.</p>
-        {u.sourceLines.map((v) => <p key={v.version} className="text-sm">גרסה {v.version} · {v.line ? `${v.line.sku} · ${v.line.dimensions} · ${v.line.finish} · ${v.line.quantity}` : "השורה חסרה"}</p>)}
+        {u.sourceLines.map((v) => <div key={v.version} className="text-sm">גרסה {v.version}:
+          {u.sources.map((s) => { const l = v.lines.find((x) => x.lineNo === s.lineNo);
+            return <p key={s.lineNo}>שורה {s.lineNo} · {l ? `${l.sku} · ${l.dimensions} · ${l.finish} · ${l.quantity}` : "השורה חסרה"}</p>; })}</div>)}
       </div>}
       {current?.endedAt && <p role="alert" className="text-warning">שיוך הנשא הסתיים. אישור חדש יידחה.</p>}
       {u.parentId && <Link className="underline" href={`/floor/unit/${u.parentId}`}>יחידת מקור</Link>}
       {u.children.map((c) => <Link key={c.id} className="block underline" href={`/floor/unit/${c.id}`}>{c.label} · {c.quantity}</Link>)}
+      {u.linksIn.filter((l) => l.kind === "merge").map((l) => <Link key={l.id} className="block underline" href={`/floor/unit/${l.from.id}`}>אוחדה מ־{l.from.label}</Link>)}
+      {u.linksOut.filter((l) => l.kind === "merge").map((l) => <Link key={l.id} className="block underline" href={`/floor/unit/${l.to.id}`}>אוחדה אל {l.to.label}</Link>)}
     </Card>
     <Card className="space-y-2">
       <h2 className="font-semibold">תווית היחידה</h2>
@@ -67,7 +73,10 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         {assignment && <input type="hidden" name="assignmentId" value={assignment} />}
         {action === "move" && <label className="block text-sm">תחנת יעד<select name="station" className={input} required defaultValue="">
           <option value="" disabled>בחירת תחנה</option>{STATIONS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>}
-        {action === "split" && <label className="block text-sm">כמות לילד הראשון<input className={input} name="quantity" type="number" min="1" max={u.quantity - 1} required /></label>}
+        {action === "split" && !multi && <label className="block text-sm">כמות לילד הראשון<input className={input} name="quantity" type="number" min="1" max={u.quantity - 1} required /></label>}
+        {action === "split" && multi && <fieldset className="space-y-1"><legend className="text-sm">כמה מכל שורה עוברות ליחידה הראשונה</legend>
+          {u.sources.map((s) => <label key={s.lineNo} className="block text-sm">שורה {s.lineNo} (עד {s.quantity})<input className={input} name={`src-${s.lineNo}`} type="number" min="0" max={s.quantity} defaultValue="0" /></label>)}
+        </fieldset>}
         {["hold", "release", "rework", "reconfirm"].includes(action) && <label className="block text-sm">סיבה<input className={input} name="reason" minLength={3} maxLength={300} required /></label>}
       </MutationForm>
     </Card>)}
