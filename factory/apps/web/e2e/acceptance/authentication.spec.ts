@@ -370,3 +370,128 @@ test("LOCAL-02 · reset links keep tokens out of HTTP URLs", async ({ authApp: a
   expect(link.pathname.includes(token)).toBe(false);
   expect(link.search.includes(token)).toBe(false);
 });
+
+// LOCAL-03: exercise the persisted role and session boundary on an isolated database.
+test("LOCAL-03 · a promotion ends sessions and requires MFA before a new session", async ({ authApp: app }) => {
+  const manager = await user(app, "manager", true);
+  const sales = await user(app, "sales");
+  const signedIn = await login(app, sales.email);
+  expect(signedIn.status).toBe(200);
+  const actor = { id: manager.id, role: "manager", active: true };
+  const result = await app.users.changeUserRole(actor, sales.id, "manager", "sales");
+  expect(result.sessionsEnded).toBe(1);
+  await expect(app.actor.getActor(signedIn.headers)).rejects.toMatchObject({ status: 401 });
+  expect((await login(app, sales.email)).status).not.toBe(200);
+  expect(await app.db.session.count({ where: { userId: sales.id } })).toBe(0);
+  await expect(app.users.changeUserRole(actor, sales.id, "quality", "sales")).rejects.toMatchObject({ status: 409, code: "STALE_ROLE" });
+  const events = await app.db.auditEvent.findMany({ where: { entityId: sales.id, action: "role_change" } });
+  expect(events).toHaveLength(1);
+  expect(events[0]!.beforeAfter).toMatchObject({ before: { role: "sales" }, after: { role: "manager", sessionsEnded: 1 } });
+});
+
+test("LOCAL-03 · competing role changes have one winner and unauthorized changes write nothing", async ({ authApp: app }) => {
+  const manager = await user(app, "manager", true);
+  const sales = await user(app, "sales");
+  const actor = { id: manager.id, role: "manager", active: true };
+  await expect(app.users.changeUserRole({ id: sales.id, role: "sales", active: true }, manager.id, "sales", "manager")).rejects.toMatchObject({ status: 403 });
+  const changes = await Promise.allSettled([
+    app.users.changeUserRole(actor, sales.id, "warehouse", "sales"),
+    app.users.changeUserRole(actor, sales.id, "quality", "sales"),
+  ]);
+  expect(changes.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const rejected = changes.find((r) => r.status === "rejected") as PromiseRejectedResult;
+  expect(rejected.reason).toMatchObject({ status: 409, code: "STALE_ROLE" });
+  expect(await app.db.auditEvent.count({ where: { entityId: sales.id, action: "role_change" } })).toBe(1);
+});
+
+// LOCAL-04: saved settings must affect the runtime, and concurrent edits must preserve cross-setting constraints.
+test("LOCAL-04 · concurrent SLA threshold changes preserve L2 greater than L1", async ({ authApp: app }) => {
+  const { updateSetting, listSettings } = await import("../../src/server/settings-admin");
+  const manager = await user(app, "manager", true);
+  const actor = { id: manager.id, role: "manager", active: true };
+  const initial = await listSettings(actor);
+  expect(initial.find((r) => r.key === "sla.l1_minutes")).toMatchObject({ value: 30, isDefault: true, version: 0 });
+  const changes = await Promise.allSettled([
+    updateSetting(actor, "sla.l1_minutes", "55", 0),
+    updateSetting(actor, "sla.l2_minutes", "35", 0),
+  ]);
+  const final = await listSettings(actor);
+  const l1 = Number(final.find((r) => r.key === "sla.l1_minutes")!.value);
+  const l2 = Number(final.find((r) => r.key === "sla.l2_minutes")!.value);
+  expect(l2).toBeGreaterThan(l1);
+  expect(changes.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+});
+
+test("LOCAL-04 · the configured reset lifetime applies to newly issued tokens", async ({ authApp: app }) => {
+  const { updateSetting } = await import("../../src/server/settings-admin");
+  const manager = await user(app, "manager", true);
+  const sales = await user(app, "sales");
+  await updateSetting({ id: manager.id, role: "manager", active: true }, "auth.reset_ttl_minutes", "15", 0);
+  await app.auth.api.requestPasswordReset({ body: { email: sales.email, redirectTo: "/reset-password" } });
+  const row = await app.db.verification.findFirstOrThrow({ where: { value: sales.id } });
+  const lifetime = row.expiresAt.getTime() - row.createdAt.getTime();
+  expect(lifetime).toBeGreaterThanOrEqual(14 * 60_000);
+  expect(lifetime).toBeLessThanOrEqual(15 * 60_000 + 1000);
+});
+
+test("LOCAL-04 · the configured idle timeout applies to newly created sessions", async ({ authApp: app }) => {
+  const { updateSetting } = await import("../../src/server/settings-admin");
+  const manager = await user(app, "manager", true);
+  const sales = await user(app, "sales");
+  await updateSetting({ id: manager.id, role: "manager", active: true }, "auth.session_idle_hours", "2", 0);
+  expect((await login(app, sales.email)).status).toBe(200);
+  const session = await app.db.session.findFirstOrThrow({ where: { userId: sales.id } });
+  expect(session.expiresAt.getTime() - session.createdAt.getTime()).toBeLessThanOrEqual(2 * 3_600_000 + 1000);
+});
+
+test("LOCAL-04 · unlisted setting names cannot be stored", async ({ authApp: app }) => {
+  const { updateSetting } = await import("../../src/server/settings-admin");
+  const manager = await user(app, "manager", true);
+  const actor = { id: manager.id, role: "manager", active: true };
+  const results = await Promise.allSettled(["unknown.setting", "constructor", "__proto__"].map((key) => updateSetting(actor, key, "123", 0)));
+  const statuses = results.map((r) => r.status === "rejected" ? r.reason?.status : 200);
+  expect(statuses).toEqual([400, 400, 400]);
+  expect(await app.db.setting.count()).toBe(0);
+});
+
+test("LOCAL-01 follow-up · parallel confirmations consume one code without exhausting connections", async ({ authApp: app }) => {
+  test.setTimeout(60_000);
+  const { startEnrolment, completeEnrolment } = await import("../../src/server/mfa-enrol");
+  const { requireReauthentication } = await import("../../src/server/reauth");
+  const { totp } = await import("../totp");
+  const manager = await user(app, "manager");
+  const enrollment = await startEnrolment(manager.email, password);
+  const secret = new URL(enrollment.totpURI).searchParams.get("secret")!;
+  await completeEnrolment(enrollment.ticket, totp(secret));
+  const session = await app.db.session.create({ data: { userId: manager.id, token: randomUUID(), expiresAt: new Date(Date.now() + 3_600_000) } });
+  const actor = { id: manager.id, sessionId: session.id, role: "manager", teamId: manager.teamId, active: true, email: manager.email, name: manager.name };
+  const code = totp(secret);
+  const results = await Promise.allSettled(Array.from({ length: 12 }, () => requireReauthentication(actor, code, "user.role")));
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  const errors = results.flatMap((r) => r.status === "rejected" ? [{
+    status: r.reason?.status, code: r.reason?.code, name: r.reason?.constructor?.name,
+    transaction: /transaction/i.test(String(r.reason?.message)), timeout: /timeout|timed out|expired|closed/i.test(String(r.reason?.message)),
+  }] : []);
+  expect(errors.every((e) => e.status === 403 || e.status === 429), JSON.stringify(errors)).toBe(true);
+});
+
+test("LOCAL-04 · calendar edits move the SLA deadline and stale changes are rejected", async ({ authApp: app }) => {
+  const { saveBusinessDays, addHoliday, calendarVersion } = await import("../../src/server/settings-admin");
+  const { loadCalendar } = await import("../../src/server/sla");
+  const { slaDue, zonedTime } = app.domain;
+  const manager = await user(app, "manager", true);
+  const sales = await user(app, "sales");
+  const actor = { id: manager.id, role: "manager", active: true };
+  const created = zonedTime("2027-01-03T16:50");
+  expect(slaDue(created, await loadCalendar(), 30, 60).l1.toISOString()).toBe(zonedTime("2027-01-04T08:20").toISOString());
+  const days = [0, 1, 2, 3, 4].map((weekday) => ({ weekday, start: "08:00", end: "18:00" }));
+  await expect(saveBusinessDays({ id: sales.id, role: "sales", active: true }, days, 0)).rejects.toMatchObject({ status: 403 });
+  await saveBusinessDays(actor, days, 0);
+  expect(slaDue(created, await loadCalendar(), 30, 60).l1.toISOString()).toBe(zonedTime("2027-01-03T17:20").toISOString());
+  await expect(addHoliday(actor, "2027-01-04", "חג לדוגמה", 0)).rejects.toMatchObject({ status: 409, code: "STALE_CALENDAR" });
+  await addHoliday(actor, "2027-01-04", "חג לדוגמה", 1);
+  expect(await calendarVersion()).toBe(2);
+  const late = zonedTime("2027-01-03T17:50");
+  expect(slaDue(late, await loadCalendar(), 30, 60).l1.toISOString()).toBe(zonedTime("2027-01-05T08:20").toISOString());
+  expect(await app.db.auditEvent.count({ where: { entity: "business_calendar" } })).toBe(2);
+});
