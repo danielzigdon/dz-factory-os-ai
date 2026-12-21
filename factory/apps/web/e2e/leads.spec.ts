@@ -367,6 +367,28 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await uctx.close();
   });
 
+  test("LOCAL-04: defaults are marked; a value and a holiday change with a fresh code", async () => {
+    test.setTimeout(120_000);
+    await page.goto("/settings");
+    const item = page.getByRole("listitem").filter({ hasText: "SLA רמה 1: תזכורת" });
+    await expect(item.getByText("ברירת מחדל · ממתין להחלטה")).toBeVisible();
+    await item.getByText("עריכת SLA רמה 1: תזכורת").click();
+    await item.getByLabel(/ערך חדש/).fill("0");
+    await item.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
+    await item.getByRole("button", { name: "שמירה" }).click();
+    await expect(item.getByLabel(/ערך חדש/)).toHaveJSProperty("validity.rangeUnderflow", true); // the browser blocks 0 before sending
+    await item.getByLabel(/ערך חדש/).fill("45");
+    await item.getByRole("button", { name: "שמירה" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "SLA רמה 1: תזכורת" }).getByText(/עודכן .* גרסה 1/)).toBeVisible();
+    const hol = page.locator("form").filter({ has: page.getByRole("button", { name: "הוספת יום ללא פעילות" }) });
+    await hol.getByLabel("תאריך").fill("2027-04-22");
+    await hol.getByLabel("שם החג או היום").fill("חג לדוגמה (דמו)");
+    await hol.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
+    await hol.getByRole("button", { name: "הוספת יום ללא פעילות" }).click();
+    await expect(page.getByRole("listitem").filter({ hasText: "חג לדוגמה (דמו)" })).toBeVisible();
+    await expect(page.getByText("גרסת לוח 1.")).toBeVisible();
+  });
+
   test("A-07: sales has no cost, integration, users or reports screens", async ({ browser }) => {
     const sctx = await browser.newContext();
     const sp = await sctx.newPage();
@@ -375,7 +397,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     const nav = sp.getByRole("navigation", { name: "ניווט ראשי" });
     await expect(nav.getByRole("link", { name: "הזמנות" })).toBeVisible();
     for (const name of ["מחירוני ספקים", "אינטגרציה", "משתמשים", "דוחות"]) await expect(nav.getByRole("link", { name })).toHaveCount(0);
-    for (const path of ["/supplier-prices", "/integration", "/users", "/reports"]) expect((await sp.goto(path))?.status(), path).toBe(404);
+    for (const path of ["/supplier-prices", "/integration", "/users", "/reports", "/settings"]) expect((await sp.goto(path))?.status(), path).toBe(404);
     await sctx.close();
   });
 
@@ -396,7 +418,7 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
       if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/lead-${width}.png`, fullPage: true });
       const detail = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze();
       const more = [];
-      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence", "/opportunities", "/approvals", "/customers", "/orders?f=all", "/work-orders", "/supplier-prices", "/reports", "/integration", "/users"]) {
+      for (const path of ["/dashboard", "/tasks", "/notifications", "/absence", "/opportunities", "/approvals", "/customers", "/orders?f=all", "/work-orders", "/supplier-prices", "/reports", "/integration", "/users", "/settings"]) {
         await page.goto(path);
         await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         if (process.env.E2E_SHOTS) await page.screenshot({ path: `test-results/${path.slice(1).replace(/[?=]/g, "_")}-${width}.png`, fullPage: true });

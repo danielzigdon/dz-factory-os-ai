@@ -60,4 +60,12 @@ describe("A-02 sensitive-action reauthentication", () => {
     await db.twoFactor.updateMany({ where: { userId: actor.id }, data: { verified: false } });
     await expect(requireReauthentication(actor, "123456", "user.deactivate")).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
   });
+
+  it("only failed codes count toward the limit, so an admin can do several actions in a row", async () => {
+    const { actor, secret } = await enrolledActor();
+    for (let i = 0; i < 4; i++) await expect(requireReauthentication(actor, "000000", "user.invite")).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
+    await requireReauthentication(actor, totp(secret), "user.invite"); // success: not a failure
+    await expect(requireReauthentication(actor, "000000", "user.invite")).rejects.toMatchObject({ code: "REAUTH_REQUIRED" }); // 5th failure
+    await expect(requireReauthentication(actor, "000000", "user.invite")).rejects.toMatchObject({ status: 429 });
+  });
 });

@@ -32,6 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/integration", label: "אינטגרציה", show: can("integration", "read") },
     { href: "/users", label: "משתמשים", show: can("users", "read") },
     { href: "/absence", label: "היעדרות", show: can("delegations", "create") },
+    { href: "/settings", label: "הגדרות", show: can("settings", "read") },
   ].filter((n) => n.show);
   return (
     <div className="min-h-dvh">

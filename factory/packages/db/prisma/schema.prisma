@@ -320,6 +320,9 @@ model Notification {
 model Setting {
   key       String   @id
   value     Json
+  /// LOCAL-04: optimistic version; every change goes through settings-admin with the version the screen showed.
+  version   Int      @default(1)
+  updatedBy String?  @map("updated_by") @db.Uuid
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz
 
   @@map("settings")
