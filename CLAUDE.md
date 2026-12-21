@@ -808,3 +808,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — `part_count_gaps`: a customer-part count that differs from the document line is reported with reason + evidence ref, one pending per line, decided by a second person (quality approve; who approves is an open question). Approval only sets the local receiving limit for that line; document and ERP mirror untouched; approving below what is already on the floor is refused; a document version change blocks the decision. Lines carry a unit of measure and merge refuses mixed units (no set/piece/kg conversion). Order progress shows document vs counted quantity. Unit web 180, Playwright 97/97.
 - Next — ChatGPT: add LOCAL-15 to the recheck batch. Claude takes LOCAL-16 (powder traceability) next.
 - Blocked — approver role for count gaps needs Daniel's decision (default: quality); hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-16 READY_FOR_REVIEW
+- Done — original package opening (issue refused until opened; the opening records what the package held), location transfer (sealed moves whole only; both lots locked in fixed order; one transfer id for out/in), lot trace page `/stock/lot/[id]`: documented vs weighed vs on hand across locations, issued/consumed/scrapped, documents not recorded, and an "unexplained" figure that must be 0; timeline with shelf balance per location. Existing TC-RCV-01..06 unchanged and passing. Unit web 185, Playwright 98/98.
+- Next — ChatGPT: add LOCAL-16 to the recheck batch. Claude takes LOCAL-17 next.
+- Blocked — hosted Preview waits on Daniel.

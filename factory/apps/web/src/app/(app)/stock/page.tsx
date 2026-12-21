@@ -6,7 +6,7 @@ import { requireActor } from "@/lib/session";
 import { listStock } from "@/server/stock";
 import { listFloor } from "@/server/floor";
 import { Card, Pill, input } from "@/components/ui";
-import { adjustmentAction, adjustmentDecisionAction, balanceAction, powderAction, receiptAction } from "../floor-actions";
+import { adjustmentAction, adjustmentDecisionAction, balanceAction, openPackageAction, powderAction, receiptAction, transferAction } from "../floor-actions";
 import { MutationForm } from "../floor-form";
 
 export default async function StockPage() {
@@ -45,7 +45,18 @@ export default async function StockPage() {
     <h2 className="text-xl font-semibold">אצוות ופעולות</h2>
     {lots.map((l) => <Card key={l.id} className="space-y-3">
       <h3 className="font-semibold">{l.sku} · {l.lot} · {l.location}</h3>
-      <p className="text-sm">{l.ral} · {l.finish} · זמין {l.availableGrams} · שמור {l.reservedGrams} · בהסגר {l.heldGrams} גרם</p>
+      <p className="text-sm">{l.ral} · {l.finish} · זמין {l.availableGrams} · שמור {l.reservedGrams} · בהסגר {l.heldGrams} גרם · <Pill>{l.openedAt ? "אריזה נפתחה" : "אריזה מקורית סגורה"}</Pill></p>
+      <Link className="text-sm underline" href={`/stock/lot/${l.id}`}>מעקב אצווה {l.lot}</Link>
+      {edit && !l.openedAt && <MutationForm action={openPackageAction} initialId={randomUUID()} label="תיעוד פתיחת אריזה">
+        <input type="hidden" name="lotId" value={l.id} />
+        <label className="block text-sm">סיבת פתיחה<input name="reason" minLength={3} maxLength={300} required className={input} /></label>
+      </MutationForm>}
+      {edit && l.availableGrams > 0 && <MutationForm action={transferAction} initialId={randomUUID()} label="אישור העברת מיקום">
+        <input type="hidden" name="lotId" value={l.id} />
+        <label className="block text-sm">מיקום יעד<input name="toLocation" required dir="ltr" className={input} placeholder="B2" /></label>
+        <label className="block text-sm">גרמים להעברה{!l.openedAt && " (אריזה סגורה עוברת שלמה בלבד)"}<input name="grams" type="number" min="1" max={l.availableGrams} required className={input} /></label>
+        <label className="block text-sm">סיבת העברה<input name="reason" minLength={3} maxLength={300} required className={input} /></label>
+      </MutationForm>}
       {(edit || approve) && <MutationForm action={powderAction} initialId={randomUUID()} label="אישור תנועה">
         <input type="hidden" name="lotId" value={l.id} />
         <label className="block text-sm">פעולה<select name="action" className={input} required defaultValue="">

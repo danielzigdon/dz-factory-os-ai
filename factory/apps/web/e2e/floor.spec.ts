@@ -214,6 +214,34 @@ test.describe.serial("floor and stock workflow", () => {
     await expect(page.getByRole("link", { name: "פתיחת היחידה" })).toBeVisible();
   });
 
+  test("LOCAL-16 in the UI: receive with tare, open the package, move part to a shelf, trace the lot", async ({ page }) => {
+    await login(page, "warehouse@e2e.test");
+    await page.goto("/stock");
+    const rc = page.locator("section").filter({ has: page.getByRole("heading", { name: /DN-DEMO-A/ }) });
+    await rc.getByLabel("גוון שנבדק").fill("RAL 9005");
+    await rc.getByLabel("גימור שנבדק").fill("מט");
+    await rc.getByLabel("משקל ברוטו בגרם").fill("26000");
+    await rc.getByLabel("טרה מאומתת בגרם").fill("1000");
+    await rc.getByLabel("אסמכתת ראיה").fill("שקילה (דמו)");
+    await rc.getByRole("button", { name: "אימות קליטה" }).click();
+    await expect(rc.getByText("RECORDED")).toBeVisible();
+    const lot = page.locator("section").filter({ has: page.getByRole("heading", { name: "POWDER-01 · LOT-A · DEMO-01" }) });
+    await expect(lot.getByText("אריזה מקורית סגורה")).toBeVisible();
+    await lot.getByLabel("סיבת פתיחה").fill("תחילת עבודה (דמו)");
+    await lot.getByRole("button", { name: "תיעוד פתיחת אריזה" }).click();
+    await expect(lot.getByText("אריזה נפתחה")).toBeVisible();
+    await lot.getByLabel("מיקום יעד").fill("B2");
+    await lot.getByLabel(/גרמים להעברה/).fill("5000");
+    await lot.getByLabel("סיבת העברה").fill("למדף הצביעה (דמו)");
+    await lot.getByRole("button", { name: "אישור העברת מיקום" }).click();
+    await expect(page.getByRole("heading", { name: "POWDER-01 · LOT-A · B2" })).toBeVisible();
+    await lot.getByRole("link", { name: "מעקב אצווה LOT-A" }).click();
+    await expect(page.getByRole("heading", { name: "מעקב אצווה LOT-A" })).toBeVisible();
+    await expect(page.getByText("היתרה מוסברת במלואה")).toBeVisible();
+    await expect(page.getByRole("list", { name: "ציר תנועות" }).getByRole("listitem")).toHaveCount(4);
+    await expect(page.getByRole("list", { name: "ציר תנועות" })).toContainText("B2 · העברה פנימה · 5000 גרם · על המדף 5000");
+  });
+
   test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {
     test.setTimeout(180_000);
     await login(page, "floor@e2e.test");

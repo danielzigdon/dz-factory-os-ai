@@ -1,5 +1,5 @@
 import "server-only";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Actor } from "@yc/domain";
 import type { Prisma } from "@yc/db";
 import { authorize } from "./actor";
@@ -136,6 +136,8 @@ export async function movePowder(actor: Actor, c: PowderCommand) {
       allocation = await tx.powderAllocation.findUnique({ where: { lotId_unitId: { lotId: lot.id, unitId: c.unitId } } });
       if (!allocation && c.action !== "reserve") throw conflict("QUANTITY_EXCEEDED");
     }
+    // LOCAL-16: material leaves an original package only after the opening was recorded.
+    if (c.action === "issue" && !lot.openedAt) throw conflict("PACKAGE_NOT_OPENED");
     let reserved = allocation?.reservedGrams ?? 0, issued = allocation?.issuedGrams ?? 0;
     switch (c.action) {
       case "reserve": a -= c.grams; r += c.grams; reserved += c.grams; break;
@@ -194,4 +196,116 @@ export async function decideAdjustment(actor: Actor, id: string, approve: boolea
     await tx.powderAdjustment.update({ where: { id }, data: { status: approve ? "APPROVED" : "REJECTED", approvedBy: actor.id } });
     await audit(tx, { actorId: actor.id, entity: "powder_adjustments", entityId: id, action: approve ? "approve" : "reject", after: { reason } });
   });
+}
+
+/** LOCAL-16: record that the original package of a lot was opened. Idempotent per request; a second opening is refused. */
+export async function openPackage(actor: Actor, input: { requestId: string; lotId: string; reason: string }) {
+  authorize(actor, "stock", "update");
+  if (!uuid(input.requestId)) throw badRequest("INVALID_INPUT");
+  const reason = text(input.reason);
+  const payloadHash = hash({ actor: actor.id, ...input, reason, action: "open" });
+  return db.$transaction(async (tx) => {
+    await lock(tx, "movement:" + input.requestId);
+    const existing = await tx.powderMovement.findUnique({ where: { requestId: input.requestId } });
+    if (existing) {
+      if (existing.actorId !== actor.id || existing.payloadHash !== payloadHash) throw conflict("REQUEST_CONFLICT");
+      return existing;
+    }
+    const lot = await lotLock(tx, input.lotId);
+    if (lot.openedAt) throw conflict("PACKAGE_ALREADY_OPENED");
+    if (lot.availableGrams + lot.reservedGrams + lot.heldGrams === 0) throw conflict("QUANTITY_EXCEEDED");
+    await tx.powderLot.update({ where: { id: lot.id }, data: { openedAt: new Date(), openedBy: actor.id } });
+    const m = await tx.powderMovement.create({ data: { requestId: input.requestId, payloadHash, lotId: lot.id, actorId: actor.id, action: "open", grams: lot.availableGrams + lot.reservedGrams + lot.heldGrams, reason } }); // what the package held when opened
+    await audit(tx, { actorId: actor.id, entity: "powder_lots", entityId: lot.id, action: "open", after: { reason } });
+    return m;
+  });
+}
+
+/**
+ * LOCAL-16: move available powder of one lot to another location. A sealed package moves whole; part of a package
+ * moves only after opening. Both sides are locked in a fixed order and recorded as one transfer.
+ */
+export async function transferPowder(actor: Actor, input: { requestId: string; lotId: string; grams: number; toLocation: string; reason: string }) {
+  authorize(actor, "stock", "update");
+  const toLocation = input.toLocation.trim().toUpperCase();
+  if (!uuid(input.requestId) || !grams(input.grams) || !/^[A-Z0-9-]{2,30}$/.test(toLocation)) throw badRequest("INVALID_INPUT");
+  const reason = text(input.reason);
+  const payloadHash = hash({ actor: actor.id, ...input, toLocation, reason, action: "transfer" });
+  return db.$transaction(async (tx) => {
+    await lock(tx, "movement:" + input.requestId);
+    const existing = await tx.powderMovement.findUnique({ where: { requestId: input.requestId } });
+    if (existing) {
+      if (existing.actorId !== actor.id || existing.payloadHash !== payloadHash) throw conflict("REQUEST_CONFLICT");
+      return { transferId: existing.transferId };
+    }
+    const src0 = await tx.powderLot.findUnique({ where: { id: uuid(input.lotId) ? input.lotId : "00000000-0000-0000-0000-000000000000" } });
+    if (!src0) throw badRequest("NOT_FOUND");
+    demo(src0);
+    if (src0.location === toLocation) throw badRequest("SAME_LOCATION");
+    const key = { source: src0.source, company: src0.company, site: src0.site, sku: src0.sku, lot: src0.lot, location: toLocation };
+    await lock(tx, "lot:" + JSON.stringify(key));
+    const dest0 = await tx.powderLot.upsert({ where: { source_company_site_sku_lot_location: key }, update: {},
+      create: { ...key, ral: src0.ral, finish: src0.finish } });
+    // Fixed lock order across both lots, so two opposite transfers cannot deadlock.
+    const [first, second] = [src0.id, dest0.id].sort();
+    await lotLock(tx, first!); await lotLock(tx, second!);
+    const src = await tx.powderLot.findUniqueOrThrow({ where: { id: src0.id } });
+    const dest = await tx.powderLot.findUniqueOrThrow({ where: { id: dest0.id } });
+    if (dest.ral !== src.ral || dest.finish !== src.finish) throw conflict("LOT_MISMATCH");
+    if (input.grams > src.availableGrams) throw conflict("QUANTITY_EXCEEDED");
+    const whole = input.grams === src.availableGrams && src.reservedGrams === 0 && src.heldGrams === 0;
+    if (!src.openedAt && !whole) throw conflict("PACKAGE_NOT_OPENED");
+    const transferId = randomUUID();
+    await tx.powderLot.update({ where: { id: src.id }, data: { availableGrams: { decrement: input.grams } } });
+    await tx.powderLot.update({ where: { id: dest.id }, data: { availableGrams: { increment: input.grams },
+      ...(src.openedAt && !dest.openedAt ? { openedAt: src.openedAt, openedBy: src.openedBy } : {}) } });
+    await tx.powderMovement.create({ data: { requestId: input.requestId, payloadHash, lotId: src.id, actorId: actor.id, action: "transfer_out", grams: input.grams, reason, transferId } });
+    await tx.powderMovement.create({ data: { requestId: input.requestId + ":in", payloadHash, lotId: dest.id, actorId: actor.id, action: "transfer_in", grams: input.grams, reason, transferId } });
+    await audit(tx, { actorId: actor.id, entity: "powder_lots", entityId: src.id, action: "transfer", after: { to: dest.id, toLocation, grams: input.grams, transferId } });
+    return { transferId };
+  });
+}
+
+/**
+ * LOCAL-16: trace of one supplier lot across locations. Source documents, physical receipt and local balance stay
+ * separate figures; `unexplained` must be 0, anything else is a gap to investigate (count correction with approval).
+ */
+export async function lotTrace(actor: Actor, lotId: string) {
+  authorize(actor, "stock", "read");
+  if (!uuid(lotId)) throw badRequest("NOT_FOUND");
+  const one = await db.powderLot.findUnique({ where: { id: lotId } });
+  if (!one) throw badRequest("NOT_FOUND");
+  demo(one);
+  const lots = await db.powderLot.findMany({ where: { source: one.source, company: one.company, site: one.site, sku: one.sku, lot: one.lot }, orderBy: { location: "asc" } });
+  const ids = lots.map((l) => l.id);
+  const [receipts, movements, allocations] = await Promise.all([
+    db.powderReceipt.findMany({ where: { source: one.source, company: one.company, site: one.site, sku: one.sku, lot: one.lot } }),
+    db.powderMovement.findMany({ where: { lotId: { in: ids } }, orderBy: { createdAt: "asc" } }),
+    db.powderAllocation.findMany({ where: { lotId: { in: ids } } }),
+  ]);
+  const sum = (action: string) => movements.filter((m) => m.action === action).reduce((n, m) => n + m.grams, 0);
+  const recorded = receipts.filter((r) => r.status === "RECORDED");
+  const documentedGrams = recorded.reduce((n, r) => n + r.expectedGrams, 0);
+  const receivedGrams = sum("receive");
+  const issuedOutstanding = allocations.reduce((n, a) => n + a.issuedGrams, 0);
+  const onHand = lots.reduce((n, l) => n + l.availableGrams + l.reservedGrams + l.heldGrams, 0);
+  const expected = receivedGrams - sum("consume") - sum("scrap") + sum("adjust_add") - sum("adjust_remove");
+  const loc = new Map(lots.map((l) => [l.id, l.location]));
+  const running = new Map<string, number>();
+  const DELTA: Record<string, number> = { receive: 1, transfer_in: 1, transfer_out: -1, consume: 0, scrap: -1, adjust_add: 1, adjust_remove: -1 };
+  return {
+    lot: { sku: one.sku, lot: one.lot, ral: one.ral, finish: one.finish },
+    locations: lots.map((l) => ({ id: l.id, location: l.location, opened: !!l.openedAt, available: l.availableGrams, reserved: l.reservedGrams, held: l.heldGrams })),
+    documentedGrams, receivedGrams, varianceGrams: receivedGrams - documentedGrams,
+    pendingDocuments: receipts.filter((r) => r.status !== "RECORDED").map((r) => ({ documentNo: r.documentNo, status: r.status, expectedGrams: r.expectedGrams })),
+    onHand, issuedOutstanding, consumed: sum("consume"), scrapped: sum("scrap"),
+    unexplained: expected - onHand - issuedOutstanding,
+    timeline: movements.map((m) => {
+      const location = loc.get(m.lotId)!;
+      // Local shelf balance per location: reserve/issue/hold move grams between buckets, not off the shelf, except issue.
+      const d = m.action === "issue" ? -1 : m.action === "return" ? 1 : DELTA[m.action] ?? 0;
+      running.set(location, (running.get(location) ?? 0) + d * m.grams);
+      return { at: m.createdAt, location, action: m.action, grams: m.grams, reason: m.reason, transferId: m.transferId, shelf: running.get(location)! };
+    }),
+  };
 }

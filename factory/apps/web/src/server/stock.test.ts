@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "./db";
 import { resetDb } from "@/test/helpers";
 import { loadFloorExercise, receiveUnit, applyFloorAction } from "./floor";
-import { confirmBalanceObservation, confirmReceipt, decideAdjustment, movePowder, observeReceipt, requestAdjustment } from "./stock";
+import { confirmBalanceObservation, confirmReceipt, decideAdjustment, lotTrace, movePowder, observeReceipt, openPackage, requestAdjustment, transferPowder } from "./stock";
 
 beforeEach(resetDb);
 const act = (role: string) => ({ id: randomUUID(), role, active: true });
@@ -84,7 +84,10 @@ describe("stock invariants", () => {
     const u = await receiveUnit(lead, { requestId: randomUUID(), documentId: doc, version: 1, lineNo: 1, quantity: 1, label: "FU-RET" });
     const move = (action: "reserve" | "issue" | "return" | "consume", grams: number) => movePowder(warehouse, {
       requestId: randomUUID(), lotId, unitId: u.unitId, action, grams, reason: "תנועה סינתטית" });
-    await move("reserve", 5000); await move("issue", 5000);
+    await move("reserve", 5000);
+    await expect(move("issue", 5000)).rejects.toMatchObject({ code: "PACKAGE_NOT_OPENED" }); // LOCAL-16
+    await openPackage(warehouse, { requestId: randomUUID(), lotId, reason: "פתיחת אריזה (דמו)" });
+    await move("issue", 5000);
     await expect(move("return", 6000)).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
     await move("return", 2000); await move("consume", 3000);
     expect(await db.powderLot.findUniqueOrThrow({ where: { id: lotId } })).toMatchObject({ availableGrams: 20000, heldGrams: 2000, reservedGrams: 0 });
@@ -102,5 +105,66 @@ describe("stock invariants", () => {
     const other = await requestAdjustment(warehouse, lotId, 22000, "ספירה נוספת");
     await decideAdjustment(quality, other.id, true, "אישור");
     await expect(decideAdjustment(quality, stale.id, true, "אישור")).rejects.toMatchObject({ code: "STALE_VERSION" });
+  });
+});
+
+describe("LOCAL-16 powder traceability: package, location, issue, return, count", () => {
+  const open = (lotId: string) => openPackage(warehouse, { requestId: randomUUID(), lotId, reason: "פתיחת אריזה מקורית (דמו)" });
+  const transfer = (lotId: string, grams: number, toLocation = "B2") => transferPowder(warehouse, { requestId: randomUUID(), lotId, grams, toLocation, reason: "העברה למדף (דמו)" });
+
+  it("a sealed package moves only whole; after opening part of it moves and both sides are traced", async () => {
+    const lotId = await lot();
+    await expect(transfer(lotId, 5000)).rejects.toMatchObject({ code: "PACKAGE_NOT_OPENED" });
+    await open(lotId);
+    await expect(open(lotId)).rejects.toMatchObject({ code: "PACKAGE_ALREADY_OPENED" });
+    const { transferId } = await transfer(lotId, 5000);
+    const lots = await db.powderLot.findMany({ where: { lot: "LOT-X" }, orderBy: { location: "asc" } });
+    expect(lots.map((l) => [l.location, l.availableGrams, !!l.openedAt])).toEqual([["A1", 20000, true], ["B2", 5000, true]]);
+    expect(await db.powderMovement.count({ where: { transferId } })).toBe(2);
+    const t = await lotTrace(warehouse, lotId);
+    expect(t).toMatchObject({ documentedGrams: 25000, receivedGrams: 25000, varianceGrams: 0, onHand: 25000, unexplained: 0 });
+    expect(t.timeline.map((x) => [x.location, x.action, x.shelf])).toEqual([["A1", "receive", 25000], ["A1", "open", 25000], ["A1", "transfer_out", 20000], ["B2", "transfer_in", 5000]]);
+  });
+
+  it("a whole sealed package moves without opening and stays sealed", async () => {
+    const lotId = await lot();
+    await transfer(lotId, 25000, "C3");
+    const dest = await db.powderLot.findFirstOrThrow({ where: { lot: "LOT-X", location: "C3" } });
+    expect(dest).toMatchObject({ availableGrams: 25000, openedAt: null });
+    await expect(transfer(lotId, 1)).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
+  });
+
+  it("issue, return to quarantine, consumption and an approved count correction keep the trace balanced", async () => {
+    const lotId = await lot(), doc = await loadFloorExercise(lead);
+    const u = await receiveUnit(lead, { requestId: randomUUID(), documentId: doc, version: 1, lineNo: 1, quantity: 1, label: "FU-TRACE" });
+    await open(lotId);
+    const move = (action: "reserve" | "issue" | "return" | "consume", grams: number) => movePowder(warehouse, { requestId: randomUUID(), lotId, unitId: u.unitId, action, grams, reason: "תנועה (דמו)" });
+    await move("reserve", 6000); await move("issue", 6000); await move("return", 1000); await move("consume", 4000);
+    let t = await lotTrace(warehouse, lotId);
+    expect(t).toMatchObject({ onHand: 20000, issuedOutstanding: 1000, consumed: 4000, unexplained: 0 });
+    const req = await requestAdjustment(warehouse, lotId, 19500, "ספירה פיזית (דמו)"); // 19000 available + 1000 held = 20000 expected, 500 g short
+    await decideAdjustment(quality, req.id, true, "נבדק (דמו)");
+    t = await lotTrace(warehouse, lotId);
+    expect(t.unexplained).toBe(0);
+    expect(t.onHand).toBe(19500);
+  });
+
+  it("parallel transfers of the last grams: one succeeds, nothing goes negative", async () => {
+    const lotId = await lot();
+    await open(lotId);
+    const r = await Promise.allSettled([transfer(lotId, 20000, "B2"), transfer(lotId, 20000, "C3")]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    const lots = await db.powderLot.findMany({ where: { lot: "LOT-X" } });
+    expect(lots.reduce((n, l) => n + l.availableGrams, 0)).toBe(25000);
+    expect(lots.every((l) => l.availableGrams >= 0)).toBe(true);
+  });
+
+  it("a pending or changed source document shows in the trace and adds nothing", async () => {
+    const lotId = await lot();
+    await observeReceipt(warehouse, { ...source, documentNo: "DN-DEMO-Y" });
+    await observeReceipt(warehouse, { ...source, documentNo: "DN-DEMO-Y", expectedGrams: 30000 }); // changed content
+    const t = await lotTrace(warehouse, lotId);
+    expect(t.pendingDocuments).toEqual([{ documentNo: "DN-DEMO-Y", status: "CONFLICT", expectedGrams: 25000 }]);
+    expect(t.onHand).toBe(25000);
   });
 });

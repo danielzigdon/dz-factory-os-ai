@@ -917,6 +917,8 @@ model PowderLot {
   availableGrams Int @default(0) @map("available_grams")
   reservedGrams  Int @default(0) @map("reserved_grams")
   heldGrams      Int @default(0) @map("held_grams")
+  openedAt       DateTime? @map("opened_at") @db.Timestamptz
+  openedBy       String? @map("opened_by") @db.Uuid
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
   movements      PowderMovement[]
   @@unique([source, company, site, sku, lot, location])
@@ -934,6 +936,7 @@ model PowderMovement {
   reason      String
   receiptId   String? @unique @map("receipt_id") @db.Uuid
   unitId      String? @map("unit_id") @db.Uuid
+  transferId  String? @map("transfer_id") @db.Uuid
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
   lot         PowderLot @relation(fields: [lotId], references: [id])
   @@index([lotId, createdAt])

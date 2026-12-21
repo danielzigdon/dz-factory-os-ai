@@ -89,6 +89,13 @@ export async function powderAction(_: MutationResult, f: FormData) {
   return run(() => stock.movePowder(a, { requestId: str(f, "requestId"), lotId: str(f, "lotId"), action: str(f, "action") as stock.PowderAction,
     grams: num(f, "grams"), unitId: str(f, "unitId") || undefined, reason: str(f, "reason") }));
 }
+export async function openPackageAction(_: MutationResult, f: FormData) {
+  const a = await requireActor(); return run(() => stock.openPackage(a, { requestId: str(f, "requestId"), lotId: str(f, "lotId"), reason: str(f, "reason") }));
+}
+export async function transferAction(_: MutationResult, f: FormData) {
+  const a = await requireActor();
+  return run(() => stock.transferPowder(a, { requestId: str(f, "requestId"), lotId: str(f, "lotId"), grams: num(f, "grams"), toLocation: str(f, "toLocation"), reason: str(f, "reason") }));
+}
 export async function adjustmentAction(_: MutationResult, f: FormData) {
   const a = await requireActor(); return run(() => stock.requestAdjustment(a, str(f, "lotId"), num(f, "counted"), str(f, "reason")));
 }
