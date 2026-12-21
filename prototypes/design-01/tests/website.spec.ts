@@ -269,3 +269,58 @@ test("website: no console errors or failed requests; accessible names contain th
     .map((el) => el.outerHTML.slice(0, 80)));
   expect(mismatched).toEqual([]);
 });
+
+// docs/19 acceptance 2: the five visitor tasks, done with the page's own navigation on a phone and a desktop.
+for (const w of [390, 1440]) {
+  test(`website @${w}: the five visitor tasks (service, fit, process, contact, test request) are reachable from the menu`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: 900 });
+    const posts: string[] = [];
+    page.on("request", (r) => { if (r.method() !== "GET") posts.push(r.url()); });
+    await page.goto(URL);
+    const go = async (name: string, heading: string) => {
+      const toggle = page.locator("button.menu-toggle");
+      if (await toggle.isVisible()) await toggle.click();
+      await page.locator("#main-nav").getByRole("link", { name }).click();
+      await expect(page.locator(heading)).toBeInViewport();
+    };
+    // 1. Understand the service.
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await go("השירותים שלנו", "#services-title");
+    await expect(page.locator("#services")).toContainText("צביעה באבקה");
+    // 2. Find whether it fits (materials, finishes, common questions).
+    await go("גוונים וגימורים", "#finishes-title");
+    await go("שאלות נפוצות", "#faq-title");
+    // 3. Understand the process.
+    await go("איך עובדים יחד", "#process-title");
+    // 4. Find the contact details: verified phone links and address.
+    const contact = page.locator("#contact");
+    await contact.scrollIntoViewIfNeeded();
+    await expect(contact.locator('a[href="tel:+97286611769"]')).toBeVisible();
+    await expect(contact).toContainText("ליסבון 19, שדרות");
+    // 5. Send a request in test mode: nothing leaves the page and the result says so.
+    await page.locator("#customer-name").fill("לקוח בדיקה");
+    await page.locator("#reply").fill("050-1234567");
+    await page.locator("#description").fill("עשרה חלקי פלדה לצביעה באבקה (דמו)");
+    await page.locator('#quote-form [type="submit"]').click();
+    await expect(page.locator("#form-result")).toBeFocused();
+    await expect(page.locator("#form-result")).toContainText("הדגמה בלבד");
+    expect(posts).toEqual([]);
+  });
+}
+
+// IMP-05 / doc 24 §2: the demo form uses the same limits the intake contract will enforce.
+test("website: demo form limits match the intake contract (name 2–80, description 10–2000)", async ({ page }) => {
+  await page.goto(URL);
+  await expect(page.locator("#customer-name")).toHaveAttribute("maxlength", "80");
+  await expect(page.locator("#description")).toHaveAttribute("maxlength", "2000");
+  await page.locator("#customer-name").fill("לקוח בדיקה");
+  await page.locator("#reply").fill("test@example.co.il");
+  await page.locator("#description").fill("תשעה תוו");
+  await page.locator('#quote-form [type="submit"]').click();
+  await expect(page.locator("#description")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.locator("#description-error")).toContainText("עשרה תווים");
+  await page.locator("#description").fill("עשרה תווים");
+  await page.locator('#quote-form [type="submit"]').click();
+  await expect(page.locator("#description")).toHaveAttribute("aria-invalid", "false");
+  await expect(page.locator("#form-result")).toContainText("הדגמה בלבד");
+});

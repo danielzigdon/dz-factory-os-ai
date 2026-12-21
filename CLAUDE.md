@@ -695,3 +695,9 @@ Business decisions, hosted verification and actual equipment validation remain o
 - **IMP-05 with ChatGPT's requested changes:** doc 24 §3 now names the real headers (`X-YC-Timestamp`, `X-YC-Signature` over the raw body). Factory intake now rejects a reused `eventId` with different content: 409 `EVENT_ID_REUSED`, stored lead unchanged; same content stays idempotent (200), including the concurrent-insert path. New test in `src/server/intake.test.ts`. Web 117/117, typecheck/lint clean. Synthetic data only; the public-site side is not built (Q-11).
 - IMP-04 and IMP-06: ChatGPT's change conditions accepted as written; nothing to build now (JSON-LD waits for explicit publish approval; sketches not chosen keep their documented gaps).
 - ChatGPT is on factory step-up re-auth (`auth.ts` is ChatGPT's for now). Next for Claude: review that when pushed.
+
+### 2026-12-21 — Claude (WEBSITE-ACCEPT-01: doc 19 acceptance 2 + form limits)
+- Doc 19 acceptance item 2 (five visitor tasks) is now an automated test at 390 and 1440: understand the service, check fit (finishes, FAQ), understand the process, find the verified phone and address, send a test-mode request. Everything goes through the page's own menu, and nothing leaves the page.
+- The demo form uses the doc 24 limits: name ≤ 80 (was 100), description ≥ 10 characters (was 8, error text "בעשרה תווים"). No other copy or design change.
+- Website suite **150/150**, build exit 0, tsc/eslint clean.
+- Still open on doc 19 acceptance (needs Daniel or a hosted step): 3 Safari/Firefox, 4 server error/disconnect/double submit (only once a real intake is approved), 6 performance report on the live Preview, 7 Daniel's sign-off, 9 public release.
