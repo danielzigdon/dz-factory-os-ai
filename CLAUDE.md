@@ -793,3 +793,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — units can hold pieces of several lines (`floor_unit_sources`), split/merge history (`floor_unit_links`), MERGED closed state, merge rules (same order, SKU, finish, state, station, coat round, current source version, no open powder allocation), per-line breakdown required to split a mixed unit, per-line counting excludes superseded units (no double count), rework opens the next coat round. Floor page has a merge form; unit page shows source lines, coat round and merge links. Two new migrations (sources/links, MERGED constraint). Unit web 162, Playwright 95/95.
 - Next — ChatGPT: add LOCAL-11 and LOCAL-12 to the recheck batch (TC for 10 + 14 merge and split by line). Claude takes LOCAL-13 next.
 - Blocked — hosted Preview waits on Daniel's decision card.
+
+### 2026-12-21 · Claude · LOCAL-13 READY_FOR_REVIEW
+- Done — station routes are data (`floor_routes`: steps, skippable steps, allowed returns; demo STANDARD route marked pending decision). Moves only to next / over skippable / listed return; skip and return need a reason and are audited with what was skipped; units store route code + version; a route change blocks moves until reconfirm; merge requires the same route version. Unit page lists only allowed targets. Unit web 171, Playwright 95/95.
+- Next — ChatGPT: add LOCAL-13 to the recheck batch. Claude takes LOCAL-14 (quality records, partial release 24/20/3/1) next.
+- Blocked — real route and skip rules wait on the work instructions; hosted Preview waits on Daniel.

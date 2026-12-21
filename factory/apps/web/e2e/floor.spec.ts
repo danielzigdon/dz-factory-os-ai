@@ -135,6 +135,16 @@ test.describe.serial("floor and stock workflow", () => {
     await page.getByRole("link", { name: /^FU-.* · 6$/ }).click();
     await expect(page.getByRole("list", { name: "שורות מקור" })).toContainText("שורה 1: 4 יחידות");
     await expect(page.getByRole("list", { name: "שורות מקור" })).toContainText("שורה 2: 2 יחידות");
+    // LOCAL-13: the move list comes from the route; a skip needs a reason.
+    const moveForm = page.locator("section").filter({ has: page.getByRole("heading", { name: "דיווח מעבר" }) });
+    await expect(moveForm.getByRole("option")).toHaveText(["בחירת תחנה", "PREP · התחנה הבאה", "COATING · דילוג (מדלג על PREP)"]);
+    await moveForm.getByLabel("תחנת יעד").selectOption("COATING");
+    await moveForm.getByRole("button", { name: "אישור דיווח" }).click();
+    await expect(moveForm.getByRole("alert")).toContainText("REASON_REQUIRED");
+    await moveForm.getByLabel("סיבה (חובה בדילוג או בחזרה)").fill("אין מיסוך (דמו)");
+    await moveForm.getByRole("button", { name: "אישור דיווח" }).click();
+    await expect(page.getByText(/תחנה COATING/)).toBeVisible();
+    await expect(page.getByText(/מסלול מסלול דמו \(ממתין להחלטה\) גרסה 1/)).toBeVisible();
   });
 
   test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {

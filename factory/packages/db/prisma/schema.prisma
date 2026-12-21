@@ -736,6 +736,8 @@ model FloorUnit {
   station       String @default("RECEIVING")
   revision      Int @default(1)
   coatRound     Int @default(1) @map("coat_round")
+  routeCode     String @default("STANDARD") @map("route_code")
+  routeVersion  Int @default(1) @map("route_version")
   ownerId       String? @map("owner_id") @db.Uuid
   parentId      String? @map("parent_id") @db.Uuid
   createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz
@@ -750,6 +752,19 @@ model FloorUnit {
   linksIn       FloorUnitLink[] @relation("LinkTo")
   @@index([documentId, lineNo])
   @@map("floor_units")
+}
+
+// LOCAL-13: configurable station routes (synthetic demo data, "ממתין להחלטה"). Steps and allowed returns are data, not code.
+// A route names stations only; it never carries equipment settings or process instructions.
+model FloorRoute {
+  id        String @id @default(uuid()) @db.Uuid
+  code      String @unique
+  name      String
+  version   Int
+  steps     Json
+  returns   Json
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz
+  @@map("floor_routes")
 }
 
 // LOCAL-12: a unit may hold pieces of several lines of its document. Split and merge move these counts, never create them.

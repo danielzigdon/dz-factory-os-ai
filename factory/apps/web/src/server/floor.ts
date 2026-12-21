@@ -7,12 +7,13 @@ import { db } from "./db";
 import { authorize } from "./actor";
 import { audit } from "./audit";
 import { badRequest, conflict, forbidden } from "./errors";
+import { allowedMoves, classifyMove, DEMO_ROUTES, parseRoute } from "./floor-routes";
 
 type Tx = Prisma.TransactionClient;
-export type FloorLine = { lineNo: number; sku: string; description: string; quantity: number; physical: boolean; dimensions: string; finish: string };
+export type FloorLine = { lineNo: number; sku: string; description: string; quantity: number; physical: boolean; dimensions: string; finish: string; route?: string };
 const LINES: FloorLine[] = [
-  { lineNo: 1, sku: "PART-01", description: "חלק לדוגמה א׳", quantity: 10, physical: true, dimensions: "100×50", finish: "מט" },
-  { lineNo: 2, sku: "PART-01", description: "חלק לדוגמה ב׳", quantity: 14, physical: true, dimensions: "120×50", finish: "מט" },
+  { lineNo: 1, sku: "PART-01", description: "חלק לדוגמה א׳", quantity: 10, physical: true, dimensions: "100×50", finish: "מט", route: "STANDARD" },
+  { lineNo: 2, sku: "PART-01", description: "חלק לדוגמה ב׳", quantity: 14, physical: true, dimensions: "120×50", finish: "מט", route: "STANDARD" },
   { lineNo: 3, sku: "SERVICE", description: "שירות לדוגמה", quantity: 1, physical: false, dimensions: "", finish: "" },
 ];
 const COMPANY = "DEMO-A";
@@ -72,6 +73,11 @@ async function currentSourceLines(tx: Tx, d: { id: string; version: number }, so
     return line;
   });
 }
+async function loadRoute(tx: Pick<Tx, "floorRoute">, code: string) {
+  const r = await tx.floorRoute.findUnique({ where: { code } });
+  if (!r) throw conflict("ROUTE_MISSING");
+  return parseRoute(r);
+}
 async function sourceLinesFor(documentId: string, versions: number[], lineNos: number[]) {
   const rows = await db.floorDocumentVersion.findMany({ where: { documentId, version: { in: [...new Set(versions)] } } });
   return rows.map((v) => ({ version: v.version, lines: (v.lines as unknown as FloorLine[]).filter((l) => lineNos.includes(l.lineNo)) }));
@@ -97,6 +103,10 @@ export async function loadFloorExercise(actor: Actor) {
       where: { source_company_kind_direction_externalNo: { source: "mock", company: COMPANY, kind: "order", direction: "inbound", externalNo: "SO-DEMO-24" } },
       create: { source: "mock", company: COMPANY, kind: "order", direction: "inbound", externalNo: "SO-DEMO-24", version: 1 }, update: {},
     });
+    for (const r of DEMO_ROUTES) {
+      await tx.floorRoute.upsert({ where: { code: r.code }, update: {},
+        create: { code: r.code, name: r.name, version: r.version, steps: r.steps as unknown as Prisma.InputJsonValue, returns: r.returns as unknown as Prisma.InputJsonValue } });
+    }
     await tx.floorDocumentVersion.upsert({ where: { documentId_version: { documentId: d.id, version: 1 } },
       create: { documentId: d.id, version: 1, lines: LINES as unknown as Prisma.InputJsonValue }, update: {} });
     for (const suffix of ["A", "B"]) {
@@ -161,6 +171,7 @@ export async function receiveUnit(actor: Actor, input: {
     docAllowed(doc);
     if (doc.version !== input.version) throw conflict("SOURCE_CHANGED");
     const line = await currentLine(tx, doc, input.lineNo);
+    const route = await loadRoute(tx, line.route ?? "STANDARD");
     if (((await countedByLine(tx, doc.id)).get(line.lineNo) ?? 0) + input.quantity > line.quantity) throw conflict("QUANTITY_EXCEEDED");
     if (await tx.floorUnit.findUnique({ where: { label } })) throw conflict("LABEL_EXISTS");
     if (input.ownerId) {
@@ -168,7 +179,8 @@ export async function receiveUnit(actor: Actor, input: {
       if (!owner) throw badRequest("INVALID_OWNER");
     }
     const u = await tx.floorUnit.create({ data: { label, documentId: doc.id, sourceVersion: doc.version, lineNo: line.lineNo,
-      sku: line.sku, quantity: input.quantity, ownerId: input.ownerId || actor.id,
+      sku: line.sku, quantity: input.quantity, ownerId: input.ownerId || actor.id, routeCode: route.code, routeVersion: route.version,
+      station: route.steps[0]?.station ?? "RECEIVING",
       sources: { create: { lineNo: line.lineNo, quantity: input.quantity } } } });
     const result = { unitId: u.id };
     await tx.floorEvent.create({ data: { requestId: input.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: "receive", result } });
@@ -218,17 +230,25 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
     u.document = document;
     const lines = await currentSourceLines(tx, document, u.sources, u.sku);
     if (c.action !== "reconfirm" && u.sourceVersion !== u.document.version) throw conflict("SOURCE_CHANGED");
+    const route = await loadRoute(tx, u.routeCode);
+    if (c.action !== "reconfirm" && route.version !== u.routeVersion) throw conflict("ROUTE_CHANGED");
+    let move: ReturnType<typeof classifyMove> = null;
     let state = u.state, station = u.station, coatRound = u.coatRound;
     let children: string[] | undefined;
-    const reason = ["hold", "release", "rework", "reconfirm"].includes(c.action) ? reasonText(c.reason ?? "") : "";
+    const reason = ["hold", "release", "rework", "reconfirm"].includes(c.action) ? reasonText(c.reason ?? "")
+      : c.action === "move" && c.reason?.trim() ? reasonText(c.reason) : "";
     if (c.action === "split" || c.action === "ship") {
       const active = await tx.powderAllocation.findFirst({ where: { unitId: u.id, OR: [{ reservedGrams: { gt: 0 } }, { issuedGrams: { gt: 0 } }] } });
       if (active) throw conflict("MATERIAL_ALLOCATION_OPEN");
     }
     switch (c.action) {
       case "move":
-        if (u.state !== "PENDING" || !STATIONS.includes(c.station as typeof STATIONS[number])) throw badRequest("INVALID_INPUT");
-        station = c.station!; break;
+        if (u.state !== "PENDING" || typeof c.station !== "string") throw badRequest("INVALID_INPUT");
+        move = classifyMove(route, u.station, c.station);
+        if (!move) throw conflict("ROUTE_FORBIDDEN");
+        // A skip or a return is an exception to the route: it needs a reason, kept with the event.
+        if (move.kind !== "next") reasonText(c.reason ?? "");
+        station = move.to; break;
       case "hold":
         if (!["PENDING", "RELEASED"].includes(u.state)) throw conflict("INVALID_TRANSITION");
         state = "QUARANTINE"; break;
@@ -252,6 +272,7 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
           const quantity = part.reduce((n, x) => n + x.quantity, 0);
           const child = await tx.floorUnit.create({ data: { label: "FU-" + randomUUID().toUpperCase(), documentId: u.documentId,
             sourceVersion: u.sourceVersion, lineNo: part[0]!.lineNo, sku: u.sku, quantity, state: u.state, station: u.station, coatRound: u.coatRound,
+            routeCode: u.routeCode, routeVersion: u.routeVersion,
             ownerId: u.ownerId, parentId: u.id, sources: { create: part } } });
           await tx.floorUnitLink.create({ data: { fromId: u.id, toId: child.id, kind: "split" } });
           children.push(child.id);
@@ -259,7 +280,8 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
         state = "SPLIT"; break;
       }
       case "reconfirm": {
-        if (u.sourceVersion === u.document.version) throw conflict("SOURCE_CHANGED");
+        if (u.sourceVersion === u.document.version && u.routeVersion === route.version) throw conflict("SOURCE_CHANGED");
+        if (!route.steps.some((x) => x.station === u.station)) throw conflict("ROUTE_FORBIDDEN"); // the station left the route: needs a decision
         const counted = await countedByLine(tx, u.documentId);
         if (lines.some((l) => (counted.get(l.lineNo) ?? 0) > l.quantity)) throw conflict("QUANTITY_EXCEEDED");
         break;
@@ -267,11 +289,12 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
     }
     if ((CLOSED_STATES as readonly string[]).includes(state)) await tx.carrierAssignment.updateMany({ where: { unitId: u.id, endedAt: null }, data: { endedAt: new Date() } });
     await tx.floorUnit.update({ where: { id: u.id }, data: { state, station, coatRound, revision: { increment: 1 },
-      ...(c.action === "reconfirm" ? { sourceVersion: u.document.version } : {}) } });
+      ...(c.action === "reconfirm" ? { sourceVersion: u.document.version, routeVersion: route.version } : {}) } });
     const result = { unitId: u.id, ...(children ? { children } : {}) };
     await tx.floorEvent.create({ data: { requestId: c.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: c.action, result } });
     await audit(tx, { actorId: actor.id, entity: "floor_units", entityId: u.id, action: c.action,
-      before: { state: u.state, revision: u.revision }, after: { state, station, reason, coatRound, children: children ?? [] } });
+      before: { state: u.state, station: u.station, revision: u.revision },
+      after: { state, station, reason, coatRound, children: children ?? [], ...(move ? { move: move.kind, skipped: move.skipped } : {}) } });
     return result;
   });
 }
@@ -316,6 +339,7 @@ export async function mergeUnits(actor: Actor, input: { requestId: string; units
       if (u.revision !== revision) throw conflict("STALE_VERSION");
       if (u.documentId !== first.documentId) throw conflict("MERGE_DIFFERENT_ORDER");
       if (u.sku !== first.sku) throw conflict("MERGE_DIFFERENT_ITEM");
+      if (u.routeCode !== first.routeCode || u.routeVersion !== first.routeVersion) throw conflict("MERGE_DIFFERENT_ROUTE");
       if (!["PENDING", "RELEASED"].includes(u.state) || u.state !== first.state || u.station !== first.station || u.coatRound !== first.coatRound) throw conflict("MERGE_DIFFERENT_STATE");
     }
     await tx.$queryRaw`SELECT id FROM floor_documents WHERE id = ${first.documentId}::uuid FOR SHARE`;
@@ -332,6 +356,7 @@ export async function mergeUnits(actor: Actor, input: { requestId: string; units
     const owners = new Set(units.map(({ u }) => u.ownerId));
     const merged = await tx.floorUnit.create({ data: { label, documentId: document.id, sourceVersion: document.version, lineNo: sources[0]!.lineNo,
       sku: first.sku, quantity: sources.reduce((n, x) => n + x.quantity, 0), state: first.state, station: first.station, coatRound: first.coatRound,
+      routeCode: first.routeCode, routeVersion: first.routeVersion,
       ownerId: owners.size === 1 ? first.ownerId : actor.id, sources: { create: sources } } });
     for (const { u } of units) {
       await tx.floorUnit.update({ where: { id: u.id }, data: { state: "MERGED", revision: { increment: 1 } } });
@@ -379,5 +404,7 @@ export async function floorUnitDetails(actor: Actor, id: string) {
   if (!u) throw badRequest("NOT_FOUND");
   unitRead(actor, u);
   const sourceLines = await sourceLinesFor(u.documentId, [u.sourceVersion, u.document.version], u.sources.map((x) => x.lineNo));
-  return { ...u, sourceLines };
+  const routeRow = await db.floorRoute.findUnique({ where: { code: u.routeCode } });
+  const route = routeRow ? parseRoute(routeRow) : null;
+  return { ...u, sourceLines, route, moves: route && route.version === u.routeVersion ? allowedMoves(route, u.station) : [] };
 }

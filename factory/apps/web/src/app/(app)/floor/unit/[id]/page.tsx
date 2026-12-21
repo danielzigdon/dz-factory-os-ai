@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { grantFor, allowed } from "@yc/domain";
 import { requireActor } from "@/lib/session";
-import { CLOSED_STATES, floorUnitDetails, STATIONS, type FloorAction } from "@/server/floor";
+import { CLOSED_STATES, floorUnitDetails, type FloorAction } from "@/server/floor";
 import { HttpError } from "@/server/errors";
 import { labelQrPath } from "@/lib/label-qr";
 import { Card, Pill, input } from "@/components/ui";
@@ -24,10 +24,12 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
   const multi = u.sources.length > 1;
   const production = allowed(actor, "production", "update", { ownerId: u.ownerId });
   const actions: FloorAction[] = [];
-  if (active && u.sourceVersion !== u.document.version) {
+  const routeChanged = !!u.route && u.route.version !== u.routeVersion;
+  const MOVE_KIND = { next: "התחנה הבאה", skip: "דילוג", return: "חזרה" } as const;
+  if (active && (u.sourceVersion !== u.document.version || routeChanged)) {
     if (production) actions.push("reconfirm");
   } else if (active) {
-    if (production && u.state === "PENDING") actions.push("move");
+    if (production && u.state === "PENDING" && u.moves.length) actions.push("move");
     if (production && u.quantity > 1) actions.push("split");
     if (grantFor(actor.role, "quality", "update") && ["PENDING", "RELEASED"].includes(u.state)) actions.push("hold");
     if (grantFor(actor.role, "quality", "approve") && ["PENDING", "QUARANTINE"].includes(u.state)) actions.push("release");
@@ -42,7 +44,8 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
       <p>{u.document.externalNo} · {u.sku} · {u.quantity} יחידות</p>
       <ul aria-label="שורות מקור" className="text-sm">{u.sources.map((s) => <li key={s.lineNo}>שורה {s.lineNo}: {s.quantity} יחידות</li>)}</ul>
       <p>תחנה {u.station} · <Pill>{u.state}</Pill> · גרסה {u.revision} · מחזור צביעה {u.coatRound}</p>
-      <p className="text-sm text-text-secondary">גרסת מקור {u.sourceVersion} מתוך {u.document.version}</p>
+      <p className="text-sm text-text-secondary">גרסת מקור {u.sourceVersion} מתוך {u.document.version} · מסלול {u.route?.name ?? u.routeCode} גרסה {u.routeVersion}</p>
+      {routeChanged && <p role="alert" className="text-warning">מסלול התחנות עודכן לגרסה {u.route!.version}. יש לאמת לפני דיווח מעבר.</p>}
       {u.sourceVersion !== u.document.version && <div role="alert" className="text-warning">
         <p>גרסת המקור השתנתה. יש לבדוק את השורה לפני דיווח נוסף.</p>
         {u.sourceLines.map((v) => <div key={v.version} className="text-sm">גרסה {v.version}:
@@ -71,8 +74,12 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         <input type="hidden" name="unitId" value={u.id} /><input type="hidden" name="revision" value={u.revision} />
         <input type="hidden" name="action" value={action} />
         {assignment && <input type="hidden" name="assignmentId" value={assignment} />}
-        {action === "move" && <label className="block text-sm">תחנת יעד<select name="station" className={input} required defaultValue="">
-          <option value="" disabled>בחירת תחנה</option>{STATIONS.map((s) => <option key={s} value={s}>{s}</option>)}</select></label>}
+        {action === "move" && <>
+          <label className="block text-sm">תחנת יעד<select name="station" className={input} required defaultValue="">
+            <option value="" disabled>בחירת תחנה</option>
+            {u.moves.map((m) => <option key={m.to} value={m.to}>{m.to} · {MOVE_KIND[m.kind]}{m.skipped.length ? ` (מדלג על ${m.skipped.join(", ")})` : ""}</option>)}</select></label>
+          <label className="block text-sm">סיבה (חובה בדילוג או בחזרה)<input className={input} name="reason" maxLength={300} /></label>
+        </>}
         {action === "split" && !multi && <label className="block text-sm">כמות לילד הראשון<input className={input} name="quantity" type="number" min="1" max={u.quantity - 1} required /></label>}
         {action === "split" && multi && <fieldset className="space-y-1"><legend className="text-sm">כמה מכל שורה עוברות ליחידה הראשונה</legend>
           {u.sources.map((s) => <label key={s.lineNo} className="block text-sm">שורה {s.lineNo} (עד {s.quantity})<input className={input} name={`src-${s.lineNo}`} type="number" min="0" max={s.quantity} defaultValue="0" /></label>)}

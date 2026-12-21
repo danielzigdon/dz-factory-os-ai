@@ -215,3 +215,64 @@ describe("LOCAL-12 many-to-many units, merge, split and recoat", () => {
     expect(ev.beforeAfter).toMatchObject({ after: { reason: "קילוף צבע (דמו)", coatRound: 2 } });
   });
 });
+
+describe("LOCAL-13 configurable station routes", () => {
+  const move = (id: string, station: string, revision: number, reason?: string) =>
+    applyFloorAction(lead, { requestId: randomUUID(), unitId: id, revision, action: "move", station, ...(reason ? { reason } : {}) });
+
+  it("a unit starts at the route's first station and moves only along it", async () => {
+    const d = await setup(), b = await receive(d);
+    expect(await db.floorUnit.findUniqueOrThrow({ where: { id: b } })).toMatchObject({ station: "RECEIVING", routeCode: "STANDARD", routeVersion: 1 });
+    await expect(move(b, "QUALITY", 1)).rejects.toMatchObject({ code: "ROUTE_FORBIDDEN" });
+    await expect(move(b, "OVEN-SETPOINT", 1)).rejects.toMatchObject({ code: "ROUTE_FORBIDDEN" });
+    await move(b, "PREP", 1);
+    await move(b, "COATING", 2);
+    expect(await db.floorUnit.findUniqueOrThrow({ where: { id: b } })).toMatchObject({ station: "COATING", revision: 3 });
+  });
+
+  it("skipping a skippable step needs a reason and records what was skipped", async () => {
+    const d = await setup(), b = await receive(d);
+    await expect(move(b, "COATING", 1)).rejects.toMatchObject({ code: "REASON_REQUIRED" });
+    await move(b, "COATING", 1, "אין מיסוך בשרטוט (דמו)");
+    const ev = await db.auditEvent.findFirstOrThrow({ where: { entityId: b, action: "move" } });
+    expect(ev.beforeAfter).toMatchObject({ before: { station: "RECEIVING" }, after: { station: "COATING", move: "skip", skipped: ["PREP"], reason: "אין מיסוך בשרטוט (דמו)" } });
+  });
+
+  it("a return from quality goes only to a listed station, with a reason", async () => {
+    const d = await setup(), b = await receive(d);
+    let rev = 1;
+    for (const [st, why] of [["PREP"], ["COATING"], ["COOLING"], ["QUALITY"]] as [string, string?][]) await move(b, st, rev++, why);
+    await expect(move(b, "RECEIVING", rev, "החזרה (דמו)")).rejects.toMatchObject({ code: "ROUTE_FORBIDDEN" });
+    await expect(move(b, "PREP", rev)).rejects.toMatchObject({ code: "REASON_REQUIRED" });
+    await move(b, "PREP", rev, "מיסוך חסר (דמו)");
+    expect((await db.floorUnit.findUniqueOrThrow({ where: { id: b } })).station).toBe("PREP");
+  });
+
+  it("a route change blocks moves until the unit is reconfirmed on the new route version", async () => {
+    const d = await setup(), b = await receive(d);
+    const r = await db.floorRoute.findUniqueOrThrow({ where: { code: "STANDARD" } });
+    const steps = (r.steps as { station: string; skippable?: boolean }[]).map((x) => (x.station === "PREP" ? { station: "PREP" } : x));
+    await db.floorRoute.update({ where: { id: r.id }, data: { version: 2, steps } }); // PREP no longer skippable
+    await expect(move(b, "PREP", 1)).rejects.toMatchObject({ code: "ROUTE_CHANGED" });
+    await applyFloorAction(lead, command(b, "reconfirm", { reason: "מסלול עודכן (דמו)" }));
+    expect(await db.floorUnit.findUniqueOrThrow({ where: { id: b } })).toMatchObject({ routeVersion: 2, revision: 2 });
+    await expect(move(b, "COATING", 2, "ניסיון דילוג (דמו)")).rejects.toMatchObject({ code: "ROUTE_FORBIDDEN" });
+    await move(b, "PREP", 2);
+  });
+
+  it("two confirmations of different moves on the same view: exactly one is applied", async () => {
+    const d = await setup(), b = await receive(d);
+    const r = await Promise.allSettled([move(b, "PREP", 1), move(b, "COATING", 1, "דילוג (דמו)")]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(await db.floorEvent.count({ where: { unitId: b, action: "move" } })).toBe(1);
+  });
+
+  it("units on different route versions are not merged", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A");
+    const r = await db.floorRoute.findUniqueOrThrow({ where: { code: "STANDARD" } });
+    await db.floorRoute.update({ where: { id: r.id }, data: { version: 2 } });
+    const b = await receive(d);
+    await expect(mergeUnits(lead, { requestId: randomUUID(), units: [{ id: a, revision: 1 }, { id: b, revision: 1 }], label: "FU-AB" }))
+      .rejects.toMatchObject({ code: "MERGE_DIFFERENT_ROUTE" });
+  });
+});
