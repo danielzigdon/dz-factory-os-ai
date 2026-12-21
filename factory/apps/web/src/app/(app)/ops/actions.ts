@@ -76,7 +76,7 @@ export async function inviteAction(_: OpsResult, fd: FormData): Promise<OpsResul
     await requireReauthentication(a, s(fd, "reauthCode"), "user.invite");
     const { token } = await createInvitation(a, s(fd, "email"), s(fd, "role"));
     revalidatePath("/users");
-    return { ok: true, link: `${appBaseUrl()}/invite/${token}` };
+    return { ok: true, link: `${appBaseUrl()}/invite#token=${encodeURIComponent(token)}` };
   } catch (e) {
     if (e instanceof HttpError) return { error: e.code };
     throw e;

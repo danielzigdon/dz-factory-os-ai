@@ -1,5 +1,5 @@
 "use client";
-import { useActionState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { btnPrimary, input } from "@/components/ui";
 import { acceptAction } from "./actions";
 
@@ -9,8 +9,17 @@ const MSG: Record<string, string> = {
   PASSWORD_MISMATCH: "הסיסמאות אינן זהות.",
 };
 
-export function AcceptForm({ token }: { token: string }) {
+export function AcceptForm() {
   const [r, act, pending] = useActionState(acceptAction, {});
+  const [token, setToken] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.hash.slice(1)).get("token");
+    // Drop the fragment from the address bar and history once read.
+    if (t) window.history.replaceState(null, "", window.location.pathname);
+    setToken(t ? t.slice(0, 200) : null); // reading the fragment needs the browser
+  }, []);
+  if (token === undefined) return null;
+  if (token === null) return <p role="alert" className="text-sm text-danger">{MSG.INVITATION_INVALID}</p>;
   return (
     <form action={act} className="space-y-3">
       <input type="hidden" name="token" value={token} />

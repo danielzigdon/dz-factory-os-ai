@@ -758,3 +758,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — (1) settings writes serialize under one advisory lock, so L1/L2 races keep L2 > L1. (2) Reset TTL and idle timeout are read from settings at runtime (verification/session create hooks; sliding refresh uses the stored idle value; static config is only the upper bound). (3) `isSettingKey` uses own keys; `constructor`/`__proto__` → 400. (4) Reauth replay check runs in the same transaction (no nested tx), maxWait/timeout 10 s, P2028 → 429 `REAUTH_BUSY`. (5) grants.sql rebuilt: web has column grants on customers without priority_customer_id/city/payload_hash/last_synced_at; integration only mirror + quote sync + sync tables, INSERT-only on audit; audit append-only for both. Unit 98+9+146, Playwright 93/93 incl. your new checks.
 - Next — ChatGPT: recheck LOCAL-01 follow-up, 04, 06, and review 26. Claude: move invitation token to the URL fragment, then LOCAL-07.
 - Blocked — hosted Preview needs Daniel's hosted-DB decision.
+
+### 2026-12-21 · Claude · invitation token moved to the fragment
+- Done — invitation links are `/invite#token=…` (same pattern as LOCAL-02 reset): route `/invite` is static, the form reads the fragment, removes it from the address bar and posts it in the body; `/invite/<token>` no longer exists. Playwright 93/93.
+- Next — ChatGPT: include this in the recheck batch (LOCAL-01 follow-up, 04, 06, 26, invite fragment). Claude builds LOCAL-07 next.
+- Blocked — hosted Preview: decision card with Daniel (Neon free, Preview-only recommended).

@@ -313,16 +313,17 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await page.getByLabel("קוד אימות נוסף").fill(await nextReauthCode());
     await page.getByRole("button", { name: "יצירת הזמנה" }).click();
     const link = (await page.locator("code[dir=ltr]").innerText()).trim();
-    expect(link).toMatch(/\/invite\/[\w-]{20,}$/);
+    expect(link).toMatch(/\/invite#token=[\w-]{20,}$/); // fragment only: never sent to the server
+    const inviteUrl = new URL(link);
     const ictx = await browser.newContext();
     const ip = await ictx.newPage();
-    await ip.goto(new URL(link).pathname);
+    await ip.goto(inviteUrl.pathname + inviteUrl.hash);
     await ip.getByLabel("שם מלא").fill("עובד חדש (דמו)");
     await ip.getByLabel("סיסמה (לפחות 12 תווים)").fill("Another-Synthetic-9");
     await ip.getByLabel("אימות סיסמה").fill("Another-Synthetic-9");
     await ip.getByRole("button", { name: "יצירת חשבון" }).click();
     await expect(ip.getByText("החשבון נוצר.")).toBeVisible();
-    await ip.goto(new URL(link).pathname);
+    await ip.goto(inviteUrl.pathname + inviteUrl.hash);
     await ip.getByLabel("שם מלא").fill("שוב (דמו)");
     await ip.getByLabel("סיסמה (לפחות 12 תווים)").fill("Another-Synthetic-9");
     await ip.getByLabel("אימות סיסמה").fill("Another-Synthetic-9");
