@@ -6,6 +6,7 @@ import { requireActor } from "@/lib/session";
 import { auth } from "@/server/auth";
 import { HttpError } from "@/server/errors";
 import * as leads from "@/server/leads";
+import * as files from "@/server/attachments";
 import { completeTask, createTask } from "@/server/tasks";
 import { endMyAbsence, startAbsence } from "@/server/delegation";
 import { acknowledge } from "@/server/notifications";
@@ -96,4 +97,26 @@ export async function endAbsenceAction(_: ActionResult) {
 export async function ackAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
   return run(() => acknowledge(a, s(fd, "id") || "all"), "/notifications");
+}
+
+// LOCAL-18: lead files.
+export async function uploadFileAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  const file = fd.get("file");
+  const leadId = s(fd, "leadId");
+  if (!(file instanceof File) || file.size === 0) return { error: "FILE_REQUIRED" };
+  if (file.size > files.MAX_FILE_BYTES) return { error: "FILE_TOO_LARGE" };
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let status = "";
+  const r = await run(async () => { status = (await files.uploadLeadFile(a, leadId, { name: file.name, bytes })).status; }, `/leads/${leadId}`);
+  return r.ok && status === "REJECTED" ? { error: "FILE_REJECTED" } : r;
+}
+export async function fileLinkAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  const id = s(fd, "id");
+  return run(() => (s(fd, "op") === "relink" ? files.relinkLeadFile(a, id) : files.unlinkLeadFile(a, id)), `/leads/${s(fd, "leadId")}`);
+}
+export async function deleteFileAction(_: ActionResult, fd: FormData) {
+  const a = await requireActor();
+  return run(() => files.deleteLeadFile(a, s(fd, "id"), s(fd, "reason")), `/leads/${s(fd, "leadId")}`);
 }

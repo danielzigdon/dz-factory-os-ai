@@ -47,6 +47,9 @@ describe("LOCAL-06 database roles", () => {
     await denied(web.$executeRawUnsafe(`UPDATE quality_records SET passed = passed WHERE false`));
     await denied(web.$executeRawUnsafe(`DELETE FROM quality_records WHERE false`));
     await expect(web.$queryRawUnsafe(`SELECT 1 FROM quality_records WHERE false`)).resolves.toEqual([]);
+    // LOCAL-18: a file is deleted only by a recorded soft delete, never removed from the table.
+    await denied(web.$executeRawUnsafe(`DELETE FROM attachments WHERE false`));
+    await expect(web.$executeRawUnsafe(`UPDATE attachments SET filename = filename WHERE false`)).resolves.toBe(0);
   });
 
   it("neither role can change the schema or the migration history", async () => {

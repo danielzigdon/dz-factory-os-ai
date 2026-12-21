@@ -519,6 +519,63 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await expect(qc(page).getByText("סונכרנה", { exact: true })).toHaveCount(0);
   });
 
+  test("LOCAL-18: lead files go through quarantine; bad files are blocked; unlink, relink and recorded delete; no access outside scope", async ({ browser }) => {
+    const pdf = (body: string) => Buffer.from(`%PDF-1.4\n${body}\n%%EOF\n`, "latin1");
+    const upload = async (name: string, mimeType: string, buffer: Buffer) => {
+      await page.getByLabel("צירוף קובץ (PDF, PNG או JPEG, עד 2MB)").setInputFiles({ name, mimeType, buffer });
+      await page.getByRole("button", { name: "העלאה לבדיקה" }).click();
+    };
+    const files = page.getByRole("list", { name: "קבצי הפנייה" });
+    await page.goto("/leads?f=all");
+    await page.getByRole("link", { name: LEAD.search }).click();
+    await expect(page.getByRole("heading", { level: 1, name: LEAD.search })).toBeVisible();
+    await upload("תוכנית-חלק.pdf", "application/pdf", pdf("1 0 obj << /Type /Catalog >> endobj"));
+    await expect(page.getByRole("status").filter({ hasText: "הקובץ נסרק ונשמר." })).toBeVisible();
+    const link = files.getByRole("link", { name: "תוכנית-חלק.pdf" });
+    await expect(link).toBeVisible();
+    const href = (await link.getAttribute("href"))!;
+    const res = await page.request.get(href);
+    expect(res.status()).toBe(200);
+    expect(res.headers()["content-disposition"]).toMatch(/^attachment;/);
+    expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+    expect(res.headers()["cache-control"]).toContain("no-store");
+
+    await upload("virus.pdf", "application/pdf", pdf("X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"));
+    await expect(page.getByRole("alert").filter({ hasText: "הקובץ נחסם בסריקה" })).toBeVisible();
+    await expect(files.getByRole("listitem").filter({ hasText: "virus.pdf" }).getByText("זוהה קובץ בדיקת נוזקה")).toBeVisible();
+    await expect(files.getByRole("link", { name: "virus.pdf" })).toHaveCount(0);
+    await upload("run.exe", "application/octet-stream", Buffer.from("MZ\x90\x00 not allowed here", "latin1"));
+    await expect(page.getByRole("alert").filter({ hasText: "מותר לצרף רק PDF, PNG או JPEG." })).toBeVisible();
+    await upload("fake.png", "image/png", pdf("x"));
+    await expect(page.getByRole("alert").filter({ hasText: "סיומת הקובץ לא תואמת את תוכנו." })).toBeVisible();
+
+    const row = files.getByRole("listitem").filter({ hasText: "תוכנית-חלק.pdf" });
+    await row.getByRole("button", { name: "ניתוק: תוכנית-חלק.pdf" }).click();
+    await expect(row.getByText(/^נותק ב-/)).toBeVisible();
+    expect((await page.request.get(href)).status()).toBe(400);
+    await row.getByRole("button", { name: "קישור מחדש: תוכנית-חלק.pdf" }).click();
+    await expect(files.getByRole("link", { name: "תוכנית-חלק.pdf" })).toBeVisible();
+
+    // A sales user outside this lead's scope gets nothing, and a signed-out request gets nothing.
+    const sctx = await browser.newContext();
+    const sp = await sctx.newPage();
+    await passwordStep(sp, SALES);
+    await expect(sp.getByRole("heading", { name: "תיבת פניות" })).toBeVisible();
+    expect((await sp.request.get(href)).status()).toBe(403);
+    await sctx.close();
+    const anon = await browser.newContext();
+    expect((await anon.request.get(new URL(href, page.url()).toString())).status()).toBe(401);
+    await anon.close();
+
+    await row.getByText("מחיקה מתועדת").click();
+    await row.getByLabel("סיבת המחיקה").fill("הועלה לפנייה הלא נכונה (דמו)");
+    await row.getByRole("button", { name: "מחיקת הקובץ: תוכנית-חלק.pdf" }).click();
+    await expect(row.getByText(/נמחק ב-.*הועלה לפנייה הלא נכונה \(דמו\)/)).toBeVisible();
+    expect((await page.request.get(href)).status()).toBe(400);
+    const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+    expect(axe.violations).toEqual([]);
+  });
+
   test("logout ends the session", async () => {
     await page.goto("/leads");
     await page.getByRole("button", { name: "התנתקות" }).click();

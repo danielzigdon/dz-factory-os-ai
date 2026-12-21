@@ -15,6 +15,10 @@ export const ERROR_LABEL: Record<string, string> = {
   LOST_REASON_REQUIRED: "יש לבחור סיבת הפסד.", INVALID_QTY: "כמות לא תקינה.", INVALID_SQM: "שטח לא תקין.", INVALID_DISCOUNT: "הנחה לא תקינה.", NO_LINES: "יש להוסיף לפחות שורה אחת.", ALREADY_MERGED: "הפנייה כבר מוזגה.", SAME_LEAD: "לא ניתן למזג פנייה לעצמה.", EMPTY: "יש למלא תוכן.", RETRY_LIMIT: "הגעתם למספר הניסיונות החוזרים המרבי. יש לתקן את הנתון ב-Priority.", RETRY_PENDING: "ניסיון חוזר כבר ממתין לסבב הבא.",
   INVALID_INPUT: "יש לבדוק את השדות.", INVALID_DATES: "תאריך הסיום מוקדם מתאריך ההתחלה.", INVALID_EMAIL: "כתובת אימייל לא תקינה.", INVALID_ROLE: "תפקיד לא תקין.", USER_EXISTS: "כבר קיים משתמש עם כתובת זו.",
   CANNOT_DEACTIVATE_SELF: "לא ניתן להשבית את המשתמש שלך.", STALE_SETTING: "הערך שונה בינתיים על ידי מישהו אחר. רעננו את המסך.", STALE_CALENDAR: "הלוח שונה בינתיים על ידי מישהו אחר. רעננו את המסך.", INVALID_SETTING: "הערך מחוץ לטווח המותר.", UNKNOWN_SETTING: "הגדרה לא מוכרת.", INVALID_CALENDAR: "יש לבחור לפחות יום אחד, ושעת התחלה לפני שעת סיום.", INVALID_HOLIDAY: "יש להזין תאריך תקין ושם.", HOLIDAY_EXISTS: "התאריך כבר מוגדר.", SLA_ORDER: "רמת SLA 2 חייבת להיות ארוכה מרמה 1.", CANNOT_CHANGE_OWN_ROLE: "לא ניתן לשנות את התפקיד שלך.", USER_INACTIVE: "המשתמש מושבת.", ROLE_UNCHANGED: "זה כבר התפקיד הנוכחי.", STALE_ROLE: "התפקיד שונה בינתיים על ידי מישהו אחר. רעננו את המסך.", INVALID_DOCUMENT_ID: "מספר מסמך לא תקין.", DOCUMENT_ALREADY_LINKED: "המסמך כבר מקושר להצעה אחרת.", INVITATION_INVALID: "ההזמנה אינה בתוקף.", WEAK_PASSWORD: "הסיסמה חלשה מדי (לפחות 12 תווים, לא סיסמה נפוצה).", INVALID_LINES: "יש לבדוק את שורות ההצעה: פריט, כמות ושטח חייבים להיות תקינים.",
+  FILE_EMPTY: "הקובץ ריק או פגום.", FILE_TOO_LARGE: "הקובץ גדול מ-2MB.", FILE_TYPE_NOT_ALLOWED: "מותר לצרף רק PDF, PNG או JPEG.",
+  FILE_TYPE_MISMATCH: "סיומת הקובץ לא תואמת את תוכנו.", FILE_NOT_AVAILABLE: "הקובץ אינו זמין להורדה.", FILE_DELETED: "הקובץ נמחק.",
+  ALREADY_UNLINKED: "הקובץ כבר נותק.", NOT_UNLINKED: "הקובץ מקושר.", FILE_REQUIRED: "יש לבחור קובץ.", FILE_REJECTED: "הקובץ נחסם בסריקה ואינו זמין להורדה.",
+  REASON_REQUIRED: "יש לכתוב סיבה.",
 };
 export const fmtDate = (d: Date | string | null | undefined) =>
   d ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Jerusalem" }).format(new Date(d)) : "—";
@@ -34,3 +38,9 @@ export const RUN_STATUS_LABEL: Record<string, string> = { requested: "ממתין
 export const TRIGGER_LABEL: Record<string, string> = { schedule: "מתוזמן", manual: "ידני", retry: "ניסיון חוזר" };
 export const fmtDay = (d: Date | string | null | undefined) =>
   d ? new Intl.DateTimeFormat("he-IL", { dateStyle: "short", timeZone: "Asia/Jerusalem" }).format(new Date(d)) : "—";
+
+export const FILE_STATUS_LABEL: Record<string, string> = { QUARANTINE: "בהסגר לסריקה", CLEAN: "נסרק, תקין", REJECTED: "נחסם בסריקה" };
+export const SCAN_NOTE_LABEL: Record<string, string> = {
+  EICAR: "זוהה קובץ בדיקת נוזקה", PDF_ACTIVE_CONTENT: "PDF עם תוכן פעיל (סקריפט, הפעלה או קובץ מוטמע)",
+  PDF_DAMAGED: "PDF פגום", IMAGE_DAMAGED: "תמונה פגומה",
+};

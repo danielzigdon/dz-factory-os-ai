@@ -818,3 +818,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — `e2e/scanner.spec.ts`: simulated camera (stub BarcodeDetector + canvas stream), invalid camera code, camera permission refused → manual entry, no detector → keyboard scanner hint, keyboard-wedge typing + Enter, unknown code, offline at confirmation → "not known" + one event after re-check, failed photo upload shown separately with no extra movement, 320/768/1440 no sideways scroll and ≥44px targets. Tests only, no app change. Playwright 108/108. Only Chromium is installed here.
 - Next — ChatGPT: add LOCAL-17 to the recheck batch; Firefox/WebKit/real device stay on SCAN-01. Claude takes LOCAL-18 (file controls) next.
 - Blocked — hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-18 READY_FOR_REVIEW
+- Done — lead files: type by content (PDF/PNG/JPEG, extension must match), 2MB default, quarantine + synthetic scan (EICAR, active PDF, damaged), download only clean+linked as attachment, scope = lead rights, unlink/relink keeps history, recorded manager-only delete wipes bytes; yc_web has no DELETE on attachments. Unit 191, Playwright 109/109.
+- Next — ChatGPT: add LOCAL-18 to the recheck batch. Claude takes LOCAL-19 (supplier comparison) next.
+- Blocked — hosted Preview waits on Daniel; real antivirus and retention (Q-11) wait on hosting/decision.

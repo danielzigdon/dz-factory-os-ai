@@ -3,8 +3,10 @@ import { notFound } from "next/navigation";
 import { canTransition, grantFor, LEAD_STATUS_LABEL, OPEN_LEAD_STATUSES, type LeadStatus } from "@yc/domain";
 import { requireActor } from "@/lib/session";
 import { assignableUsers, getLead } from "@/server/leads";
+import { listLeadFiles } from "@/server/attachments";
+import { DeleteFileForm, LinkFileButton, UploadFileForm } from "./files";
 import { HttpError } from "@/server/errors";
-import { fmtDate, MATCH_LABEL, RULE_LABEL, SOURCE_LABEL } from "@/lib/labels";
+import { FILE_STATUS_LABEL, SCAN_NOTE_LABEL, fmtDate, MATCH_LABEL, RULE_LABEL, SOURCE_LABEL } from "@/lib/labels";
 import { Card, Pill } from "@/components/ui";
 import { AssignForm, CompleteTaskButton, CustomerSearch, DuplicateActions, InteractionForm, StatusButtons, TaskForm } from "../../forms";
 
@@ -24,6 +26,9 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
   const status = lead.status as LeadStatus;
   const next = (["CONTACTED", "QUALIFIED", "DISQUALIFIED"] as const).filter((s) => canTransition(status, s));
   const canUpdate = !!grantFor(actor.role, "leads", "update");
+  const canDeleteFiles = !!grantFor(actor.role, "leads", "merge");
+  const files = await listLeadFiles(actor, lead.id);
+  const kb = (n: number) => `${Math.max(1, Math.round(n / 1024))}KB`;
   return (
     <div className="space-y-4">
       <Link href="/leads" className="text-sm underline">חזרה לתיבת הפניות</Link>
@@ -109,6 +114,30 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
           </ol>
         </Card>
       )}
+      <Card className="space-y-3">
+        <h2 className="font-semibold">קבצים</h2>
+        <p className="text-xs text-text-secondary">כל קובץ נבדק בהסגר לפני שאפשר להוריד אותו. מדיניות שמירה ממתינה להחלטה (Q-11).</p>
+        {canUpdate && status !== "MERGED" && <UploadFileForm leadId={lead.id} />}
+        {files.length === 0 ? <p className="text-sm text-text-secondary">אין קבצים.</p> : (
+          <ul className="space-y-2" aria-label="קבצי הפנייה">
+            {files.map((f) => (
+              <li key={f.id} className="flex flex-wrap items-center gap-2 rounded-input bg-surface-raised p-3 text-sm">
+                {f.status === "CLEAN" && !f.deletedAt && !f.unlinkedAt
+                  ? <a className="flex-1 underline" href={`/api/attachments/${f.id}`} download>{f.filename}</a>
+                  : <span className="flex-1">{f.filename || "קובץ"}</span>}
+                <span className="text-text-secondary">{kb(f.size)} · {fmtDate(f.createdAt)}{f.uploadedByName ? ` · ${f.uploadedByName}` : ""}</span>
+                {f.deletedAt ? <Pill tone="warn">נמחק</Pill> : f.unlinkedAt ? <Pill>נותק</Pill>
+                  : <Pill tone={f.status === "CLEAN" ? "ok" : f.status === "REJECTED" ? "warn" : "info"}>{FILE_STATUS_LABEL[f.status] ?? f.status}</Pill>}
+                {f.status === "REJECTED" && f.scanNote && <span className="w-full text-xs text-danger">{SCAN_NOTE_LABEL[f.scanNote] ?? f.scanNote}</span>}
+                {f.unlinkedAt && !f.deletedAt && <span className="w-full text-xs text-text-secondary">נותק ב-{fmtDate(f.unlinkedAt)} בידי {f.unlinkedByName}</span>}
+                {f.deletedAt && <span className="w-full text-xs text-text-secondary">נמחק ב-{fmtDate(f.deletedAt)} בידי {f.deletedByName}: {f.deleteReason}</span>}
+                {canUpdate && !f.deletedAt && status !== "MERGED" && <LinkFileButton id={f.id} leadId={lead.id} op={f.unlinkedAt ? "relink" : "unlink"} label={f.filename} />}
+                {canDeleteFiles && !f.deletedAt && <DeleteFileForm id={f.id} leadId={lead.id} label={f.filename} />}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
       <Card className="space-y-3">
         <h2 className="font-semibold">תיעוד פעילות</h2>
         {canUpdate && status !== "MERGED" && <InteractionForm leadId={lead.id} />}

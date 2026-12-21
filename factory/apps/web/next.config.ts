@@ -10,6 +10,8 @@ const securityHeaders = [
 const config: NextConfig = {
   transpilePackages: ["@yc/domain", "@yc/db", "@yc/integration"],
   serverExternalPackages: ["@prisma/client", "pg"],
+  // LOCAL-18: lead files up to 2MB (attachments.MAX_FILE_BYTES) plus form overhead.
+  experimental: { serverActions: { bodySizeLimit: "3mb" } },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

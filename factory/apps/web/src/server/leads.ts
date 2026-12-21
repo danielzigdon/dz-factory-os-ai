@@ -54,6 +54,9 @@ async function loadLeadFor(actor: Actor, leadId: string, resource: "read" | "upd
   return lead;
 }
 
+/** Checks the actor's right on one lead (own / team / all) and returns it. Used by lead attachments. */
+export const authorizeLead = loadLeadFor;
+
 export async function getLead(actor: Actor, leadId: string) {
   await loadLeadFor(actor, leadId, "read");
   const lead = await db.lead.findUniqueOrThrow({

@@ -284,6 +284,17 @@ model Attachment {
   size       Int
   sha256     String
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+  bytes        Bytes?
+  filename     String    @default("")
+  status       String    @default("QUARANTINE")
+  scanNote     String?   @map("scan_note")
+  scannedAt    DateTime? @map("scanned_at") @db.Timestamptz
+  uploadedBy   String?   @map("uploaded_by") @db.Uuid
+  unlinkedAt   DateTime? @map("unlinked_at") @db.Timestamptz
+  unlinkedBy   String?   @map("unlinked_by") @db.Uuid
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz
+  deletedBy    String?   @map("deleted_by") @db.Uuid
+  deleteReason String?   @map("delete_reason")
 
   @@index([entity, entityId])
   @@map("attachments")

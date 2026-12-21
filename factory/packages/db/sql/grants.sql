@@ -26,6 +26,8 @@ GRANT DELETE ON order_lines TO yc_integration;
 -- Audit and quality records are append-only (doc 26 §4: an exception does not vanish by editing the record).
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM yc_web;
 REVOKE UPDATE, DELETE, TRUNCATE ON quality_records FROM yc_web;
+-- LOCAL-18: attachments are never hard-deleted by the app; deletion is a recorded soft delete.
+REVOKE DELETE, TRUNCATE ON attachments FROM yc_web;
 GRANT INSERT ON audit_events TO yc_integration;
 
 -- Migration history: read-only.
