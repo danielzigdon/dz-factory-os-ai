@@ -31,7 +31,7 @@ async function main() {
   await db.leadDuplicate.create({ data: { leadId: dup.id, candidateLeadId: old.id, matchRule: "phone" } });
   await mk("גל (דמו)", LEAD.search, "+972501110003", new Date(t - 1_000));
   // Two qualified leads with open opportunities for the quote flows (Phase 3).
-  for (const [company, owner, phone] of [[OPP.managed, ids.manager!, "+972501110004"], [OPP.sales, ids.sales!, "+972501110005"]] as const) {
+  for (const [company, owner, phone] of [[OPP.managed, ids.manager!, "+972501110004"], [OPP.sales, ids.sales!, "+972501110005"], [OPP.validity, ids.manager!, "+972501110006"]] as const) {
     const l = await db.lead.create({ data: { source: "email", sourceEventId: `e2e-${company}`, contactName: "יעל (דמו)", companyName: company, phoneNormalized: phone, status: "QUALIFIED", originalOwnerId: owner, customerSearchAt: new Date(t - 10_000), createdAt: new Date(t - 10_000) } });
     await db.opportunity.create({ data: { leadId: l.id, source: "email", ownerId: owner } });
   }

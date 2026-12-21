@@ -12,7 +12,8 @@ export interface PWorkOrder {
 export interface PShipment { deliveryId: string; orderId: string; shippedQty: number; status: string; shippedAt: string | null }
 export interface PInvoice { invoiceId: string; orderId: string; invoicedQty: number; total: number; issuedAt: string }
 export interface PQuoteLine { partName: string; qty: number; sqm: number; ral: string | null; net: number }
-export interface PQuote { quoteId: string; custId: string; version: string; status: string; net: number; issuedAt: string; lines: PQuoteLine[] }
+// vat: the VAT amount on the document in agorot, read so a link is verified on customer, net and tax (LOCAL-11).
+export interface PQuote { quoteId: string; custId: string; version: string; status: string; net: number; vat: number; issuedAt: string; lines: PQuoteLine[] }
 
 /**
  * The only door to Priority. It has read methods and nothing else: AC4.5 is enforced by

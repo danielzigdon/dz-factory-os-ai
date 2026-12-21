@@ -28,6 +28,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
   const canCreate = !!grantFor(actor.role, "quotes", "create");
   const canUpdate = !!grantFor(actor.role, "quotes", "update");
   const open = opp.stage === "QUOTED" || opp.stage === "NEGOTIATION";
+  const now = new Date().getTime();
   return (
     <div className="space-y-4">
       <Link href="/opportunities" className="text-sm underline">חזרה להזדמנויות</Link>
@@ -49,6 +50,9 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
         const status = q.status as QuoteStatus;
         const steps = canUpdate ? STEPS[status] ?? [] : [];
         const pending = cur?.approvals.find((a) => a.decision === "pending");
+        const view = { versionId: q.currentVersionId, status: q.status };
+        const until = q.validUntil ? q.validUntil.toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" }) : undefined;
+        const expired = !!q.validUntil && q.validUntil.getTime() < now && ["DRAFT", "REVIEW", "APPROVED_INTERNAL", "SENT"].includes(status);
         return (
           <Card key={q.id} className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
@@ -56,9 +60,10 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
               <Pill tone={status === "REJECTED" || status === "EXPIRED" ? "danger" : status === "DRAFT" ? "neutral" : "info"}>{QUOTE_STATUS_LABEL[status] ?? status}</Pill>
               {cur?.lockedAt && <Pill>נעולה</Pill>}
               {q.validUntil && <span className="text-xs text-text-secondary">בתוקף עד {fmtDate(q.validUntil)}</span>}
+              {expired && <Pill tone="danger">פג תוקף</Pill>}
             </div>
             {status === "DRAFT" && canUpdate && snap.lines ? (
-              <QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} initialOptions={snap.options} />
+              <QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} initialOptions={snap.options} view={view} initialValidUntil={until} />
             ) : (
               <>
                 <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`שורות ההצעה, גרסה ${cur?.version}`}>
@@ -88,11 +93,11 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
               </div>
             )}
             {q.linkVerifiedAt && <p className="text-sm text-success">קישור אומת מול Priority: <span dir="ltr">{q.priorityQuoteId}</span>, {fmtDate(q.linkVerifiedAt)}</p>}
-            <QuoteSteps opportunityId={opp.id} quoteId={q.id} steps={steps} />
+            <QuoteSteps opportunityId={opp.id} quoteId={q.id} steps={steps} view={view} />
             {canUpdate && status !== "DRAFT" && canRevise(status) && (
               <details className="rounded-input border border-border p-3">
                 <summary className="cursor-pointer text-sm font-semibold">עריכה כגרסה חדשה</summary>
-                <div className="pt-3"><QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} initialOptions={snap.options} revising /></div>
+                <div className="pt-3"><QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} initialOptions={snap.options} revising view={view} initialValidUntil={until} /></div>
               </details>
             )}
             {q.versions.length > 1 && (

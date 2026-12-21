@@ -8,6 +8,23 @@ import { ReauthField } from "@/components/reauth-field";
 import { createQuoteAction, decideAction, previewAction, quoteStepAction, saveQuoteAction, stageAction, type ActionResult } from "./actions";
 
 const init: ActionResult = {};
+/**
+ * LOCAL-11: a lost reply (network cut, server restart) leaves the outcome unknown. Say so instead of crashing,
+ * and let the user refresh first: a retry is safe because the server refuses a view that is no longer current.
+ */
+function guarded(fn: (prev: ActionResult, fd: FormData) => Promise<ActionResult>) {
+  return async (prev: ActionResult, fd: FormData): Promise<ActionResult> => {
+    try { return await fn(prev, fd); } catch { return { error: "UNKNOWN_RESULT" }; }
+  };
+}
+const guardedSave = guarded(saveQuoteAction);
+const guardedCreate = guarded(createQuoteAction);
+const guardedStep = guarded(quoteStepAction);
+type View = { versionId: string | null; status: string };
+function ViewFields({ view }: { view?: View }) {
+  if (!view) return null;
+  return <><input type="hidden" name="viewVersionId" value={view.versionId ?? ""} /><input type="hidden" name="viewStatus" value={view.status} /></>;
+}
 function Err({ code }: { code?: string }) {
   if (!code) return null;
   return <p role="alert" className="text-sm text-danger">{ERROR_LABEL[code] ?? "הפעולה נכשלה."}</p>;
@@ -34,14 +51,14 @@ function toLines(rows: Row[]): LineInput[] {
 }
 
 /** S05 quote editor. Totals come from the server calculator, so cost data never reaches a browser that may not see it. */
-export function QuoteEditor({ opportunityId, quoteId, initial, initialOptions, revising }: { opportunityId: string; quoteId?: string; initial?: LineInput[]; initialOptions?: QuoteOptions; revising?: boolean }) {
+export function QuoteEditor({ opportunityId, quoteId, initial, initialOptions, revising, view, initialValidUntil }: { opportunityId: string; quoteId?: string; initial?: LineInput[]; initialOptions?: QuoteOptions; revising?: boolean; view?: View; initialValidUntil?: string }) {
   const [rows, setRows] = useState<Row[]>(initial?.length ? initial.map(toRow) : [{ ...empty }]);
   const [options, setOptions] = useState<QuoteOptions>({ urgent: !!initialOptions?.urgent, delivery: !!initialOptions?.delivery });
   const optionsJson = JSON.stringify(options);
   const [calc, setCalc] = useState<Partial<QuoteCalc> | null>(null);
   const [calcErr, setCalcErr] = useState<string>();
   const [, startCalc] = useTransition();
-  const [r, act, pending] = useActionState(quoteId ? saveQuoteAction : createQuoteAction, init);
+  const [r, act, pending] = useActionState(quoteId ? guardedSave : guardedCreate, init);
   const uid = useId();
   const lines = toLines(rows);
   const json = JSON.stringify(lines);
@@ -60,6 +77,7 @@ export function QuoteEditor({ opportunityId, quoteId, initial, initialOptions, r
     <form action={act} className="space-y-3">
       <input type="hidden" name="opportunityId" value={opportunityId} />
       {quoteId && <input type="hidden" name="quoteId" value={quoteId} />}
+      <ViewFields view={view} />
       <input type="hidden" name="lines" value={json} />
       <input type="hidden" name="options" value={optionsJson} />
       {revising && <p className="text-sm text-warning">שמירה תיצור גרסה חדשה וההצעה תחזור לטיוטה. הגרסה הקודמת נשמרת נעולה.</p>}
@@ -122,9 +140,7 @@ export function QuoteEditor({ opportunityId, quoteId, initial, initialOptions, r
         <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.urgent} onChange={(e) => setOptions((o) => ({ ...o, urgent: e.target.checked }))} />דחוף</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.delivery} onChange={(e) => setOptions((o) => ({ ...o, delivery: e.target.checked }))} />כולל הובלה</label>
       </fieldset>
-      {!quoteId && (
-        <label className="block max-w-xs text-sm">בתוקף עד (לא חובה)<input name="validUntil" type="date" className={input} /></label>
-      )}
+      <label className="block max-w-xs text-sm">בתוקף עד (לא חובה)<input name="validUntil" type="date" defaultValue={initialValidUntil ?? ""} className={input} /></label>
       <Totals calc={calc} />
       <Err code={calcErr} />
       <div className="flex flex-wrap items-center gap-2">
@@ -157,14 +173,15 @@ export function Totals({ calc }: { calc: Partial<QuoteCalc> | null }) {
   );
 }
 
-export function QuoteSteps({ opportunityId, quoteId, steps }: { opportunityId: string; quoteId: string; steps: ("submit" | "sent" | "accepted" | "rejected")[] }) {
-  const [r, act, pending] = useActionState(quoteStepAction, init);
+export function QuoteSteps({ opportunityId, quoteId, steps, view }: { opportunityId: string; quoteId: string; steps: ("submit" | "sent" | "accepted" | "rejected")[]; view?: View }) {
+  const [r, act, pending] = useActionState(guardedStep, init);
   const label = { submit: "הגשה לאישור", sent: "סימון: נשלחה ללקוח", accepted: "הלקוח אישר", rejected: "הלקוח דחה" };
   if (!steps.length) return null;
   return (
     <form action={act} className="flex flex-wrap gap-2">
       <input type="hidden" name="opportunityId" value={opportunityId} />
       <input type="hidden" name="quoteId" value={quoteId} />
+      <ViewFields view={view} />
       {steps.map((s) => <button key={s} name="step" value={s} disabled={pending} className={s === "submit" || s === "accepted" ? btnPrimary : btnGhost}>{label[s]}</button>)}
       <Err code={r.error} />
     </form>

@@ -38,6 +38,7 @@ const PARTS = [
 ];
 const RALS = ["RAL 9005", "RAL 9016", "RAL 7016", "RAL 7035", "RAL 6005", "RAL 3000", null];
 const STATIONS = ["שטיפה", "תלייה", "צביעה", "תנור", "ביקורת", "אריזה"];
+const vat18 = (net: number) => Math.round(net * 0.18);
 const UNIT = { "PNT-SIMPLE": 1800, "PNT-MEDIUM": 3200, "PNT-COMPLEX": 5600, "PRE-WASH": 900, "MASKING": 400 } as Record<string, number>;
 
 export interface MockData {
@@ -108,14 +109,16 @@ export function buildMockData(opts: MockOptions = {}): MockData {
     }
     if (quoteRef) {
       quotes.push({
-        quoteId: quoteRef, custId: cust.custId, version: "1", status: "אושרה", net: total, issuedAt: at(-age - 3),
+        quoteId: quoteRef, custId: cust.custId, version: "1", status: "אושרה", net: total, vat: vat18(total), issuedAt: at(-age - 3),
         lines: lines.map((l) => ({ partName: l.partName, qty: l.qty, sqm: Math.round(l.qty * 0.5 * 100) / 100, ral: l.ral, net: l.qty * UNIT[l.partName]! })),
       });
     }
   }
   // Two open Priority quotes with no order yet (one is the target of the link-verification demo).
-  quotes.push({ quoteId: "PQ26900", custId: customers[0]!.custId, version: "1", status: "פתוחה", net: 252_000, issuedAt: at(-2), lines: [{ partName: "PNT-MEDIUM", qty: 60, sqm: 30, ral: "RAL 7016", net: 252_000 }] });
-  quotes.push({ quoteId: "PQ26901", custId: customers[1]!.custId, version: "1", status: "פתוחה", net: 118_000, issuedAt: at(-1), lines: [{ partName: "PNT-SIMPLE", qty: 40, sqm: 20, ral: "RAL 9016", net: 118_000 }] });
+  quotes.push({ quoteId: "PQ26900", custId: customers[0]!.custId, version: "1", status: "פתוחה", net: 252_000, vat: vat18(252_000), issuedAt: at(-2), lines: [{ partName: "PNT-MEDIUM", qty: 60, sqm: 30, ral: "RAL 7016", net: 252_000 }] });
+  quotes.push({ quoteId: "PQ26901", custId: customers[1]!.custId, version: "1", status: "פתוחה", net: 118_000, vat: vat18(118_000), issuedAt: at(-1), lines: [{ partName: "PNT-SIMPLE", qty: 40, sqm: 20, ral: "RAL 9016", net: 118_000 }] });
+  // Same customer and net as an internal quote could have, but the tax was rounded per line: a link to it must not verify.
+  quotes.push({ quoteId: "PQ26902", custId: customers[2]!.custId, version: "1", status: "פתוחה", net: 252_000, vat: 45_000, issuedAt: at(-1), lines: [{ partName: "PNT-MEDIUM", qty: 60, sqm: 30, ral: "RAL 7016", net: 252_000 }] });
 
   if (rev >= 1) {
     // Edits seen in Priority after the first sync: an order ships in full, a quote is revised.

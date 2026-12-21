@@ -211,6 +211,8 @@ async function verifyLink(db: PrismaClient, adapter: PriorityReadAdapter, quoteI
   const v = await db.quoteVersion.findUniqueOrThrow({ where: { id: q.currentVersionId! } });
   const net = (v.snapshot as { net?: number }).net;
   if (net !== p!.net) fail(`סכום לא תואם: ${p!.net} ב-Priority, ${net} בהצעה`);
+  const vat = (v.snapshot as { vat?: number }).vat;
+  if (typeof p!.vat !== "number" || vat !== p!.vat) fail(`מע״מ לא תואם: ${p!.vat ?? "חסר"} ב-Priority, ${vat} בהצעה`);
   const taken = await db.quote.findUnique({ where: { priorityQuoteId: docId }, include: { orders: { select: { id: true } } } });
   // The document may have been imported on its own before the claim. That standalone read-only copy is
   // superseded by the internal quote (A-06: one official quote per document). Anything else is a conflict.

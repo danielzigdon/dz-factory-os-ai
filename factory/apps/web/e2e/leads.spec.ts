@@ -464,6 +464,61 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     });
   }
 
+  test("LOCAL-11: competing edits, a lost reply, and an expired offer revised with a new date", async () => {
+    const qc = (p: Page) => p.locator("section").filter({ hasText: "הצעת מחיר · גרסה" });
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Jerusalem" });
+    await page.goto("/opportunities");
+    await page.getByRole("link", { name: rx(OPP.validity) }).click();
+    await page.getByLabel("שורה 1: פריט").fill("מסגרות (דמו)");
+    await page.getByLabel("שורה 1: כמות").fill("10");
+    await page.getByLabel("שורה 1: מ״ר לחלק").fill("2");
+    await page.getByRole("button", { name: "יצירת הצעה" }).click();
+    await expect(page.getByRole("button", { name: "שמירת הצעה" })).toBeVisible();
+    const url = page.url();
+
+    // Two screens on the same draft: the first save wins, the second is refused instead of overwriting it.
+    const other = await ctx.newPage();
+    await other.goto(url);
+    await qc(other).getByLabel("שורה 1: כמות").fill("12");
+    await qc(other).getByRole("button", { name: "שמירת הצעה" }).click();
+    await expect(qc(other).getByRole("status")).toHaveText("נשמר.");
+    await qc(page).getByLabel("שורה 1: כמות").fill("15");
+    await qc(page).getByRole("button", { name: "שמירת הצעה" }).click();
+    await expect(qc(page).getByRole("alert")).toContainText("ההצעה השתנתה מאז שנפתח המסך");
+    await page.reload();
+    await expect(qc(page).getByLabel("שורה 1: כמות")).toHaveValue("12");
+    await other.close();
+
+    // The reply is lost: the screen says the result is unknown rather than failing silently or crashing.
+    await page.route(url, (r) => (r.request().method() === "POST" ? r.abort("connectionreset") : r.continue()));
+    await qc(page).getByLabel("בתוקף עד (לא חובה)").fill(day(-1));
+    await qc(page).getByRole("button", { name: "שמירת הצעה" }).click();
+    await expect(qc(page).getByRole("alert")).toContainText("החיבור נקטע ולא ידוע אם הפעולה נשמרה");
+    await page.unroute(url);
+    await page.reload();
+    await qc(page).getByLabel("בתוקף עד (לא חובה)").fill(day(-1));
+    await qc(page).getByRole("button", { name: "שמירת הצעה" }).click();
+    await expect(qc(page).getByRole("status")).toHaveText("נשמר.");
+
+    // Past its validity date the offer cannot go out; a new version with a new date can, and is accepted.
+    await page.reload();
+    await expect(page.getByText("פג תוקף", { exact: true })).toBeVisible();
+    await qc(page).getByRole("button", { name: "הגשה לאישור" }).click();
+    await expect(qc(page).getByText("אושרה פנימית")).toBeVisible();
+    await qc(page).getByRole("button", { name: "סימון: נשלחה ללקוח" }).click();
+    await expect(qc(page).getByRole("alert")).toContainText("תוקף ההצעה פג");
+    await qc(page).getByText("עריכה כגרסה חדשה").click();
+    await qc(page).getByLabel("בתוקף עד (לא חובה)").fill(day(14));
+    await qc(page).getByRole("button", { name: "שמירת הצעה" }).click();
+    await expect(qc(page).getByRole("heading", { name: /גרסה 2/ })).toBeVisible();
+    await expect(page.getByText("פג תוקף", { exact: true })).toHaveCount(0);
+    await qc(page).getByRole("button", { name: "הגשה לאישור" }).click();
+    await qc(page).getByRole("button", { name: "סימון: נשלחה ללקוח" }).click();
+    await qc(page).getByRole("button", { name: "הלקוח אישר" }).click();
+    await expect(qc(page).getByText("ממתינה לסנכרון", { exact: true })).toBeVisible();
+    await expect(qc(page).getByText("סונכרנה", { exact: true })).toHaveCount(0);
+  });
+
   test("logout ends the session", async () => {
     await page.goto("/leads");
     await page.getByRole("button", { name: "התנתקות" }).click();

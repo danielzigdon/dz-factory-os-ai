@@ -128,7 +128,7 @@ describe("AC3.6 sync gate (A-06) and AC3.4 lost reason", () => {
     const { sales, opp } = await setup();
     const q = await createQuote(act(sales), opp.id, OK, new Date("2026-12-01T00:00:00Z"));
     await submitQuote(act(sales), q.id);
-    await markSent(act(sales), q.id);
+    await markSent(act(sales), q.id, new Date("2026-11-30T12:00:00Z")); // sent while valid (LOCAL-11 refuses sending after)
     expect(await expireQuotes(new Date("2026-12-02T00:00:00Z"))).toEqual({ expired: 1 });
   });
 });
@@ -192,5 +192,83 @@ describe("quote concurrency regression", () => {
     const row = await db.quote.findUniqueOrThrow({ where: { id: q.id }, include: { versions: true } });
     if (row.status === "APPROVED_INTERNAL") expect(row.versions.find((v) => v.id === row.currentVersionId)?.lockedAt).toBeTruthy();
     else expect(row.status).toBe("DRAFT");
+  });
+});
+
+describe("LOCAL-11 validity, competing views and stale decisions", () => {
+  const now = new Date("2026-12-21T10:00:00Z");
+  const yesterday = new Date("2026-12-20T21:59:59Z");
+  const view = async (id: string) => {
+    const q = await db.quote.findUniqueOrThrow({ where: { id } });
+    return { versionId: q.currentVersionId, status: q.status };
+  };
+
+  it("an expired quote cannot be sent or accepted, even before the expiry job runs; rejection is still recorded", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, yesterday);
+    await submitQuote(act(sales), q.id, now);
+    await expect(markSent(act(sales), q.id, now)).rejects.toMatchObject({ code: "QUOTE_EXPIRED" });
+    await markSent(act(sales), q.id, new Date("2026-12-20T12:00:00Z")); // sent while still valid
+    await expect(customerDecision(act(sales), q.id, true, now)).rejects.toMatchObject({ code: "QUOTE_EXPIRED" });
+    const row = await db.quote.findUniqueOrThrow({ where: { id: q.id } });
+    expect(row.status).toBe("SENT");
+    expect(await db.syncJob.count({ where: { entityId: q.id } })).toBe(0);
+    expect((await db.opportunity.findUniqueOrThrow({ where: { id: opp.id } })).stage).toBe("QUOTED");
+    await customerDecision(act(sales), q.id, false, now);
+    expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("REJECTED");
+  });
+
+  it("an expired quote is revised as a new version with a new date and can then go out and be accepted", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, yesterday);
+    await submitQuote(act(sales), q.id, now);
+    expect(await expireQuotes(now)).toEqual({ expired: 0 }); // only SENT quotes expire
+    await markSent(act(sales), q.id, new Date("2026-12-20T12:00:00Z"));
+    expect(await expireQuotes(now)).toEqual({ expired: 1 });
+    await expect(customerDecision(act(sales), q.id, true, now)).rejects.toMatchObject({ code: "INVALID_TRANSITION" });
+    expect(await saveQuote(act(sales), q.id, OK, {}, await view(q.id), new Date("2027-01-31T21:59:59Z"))).toEqual({ version: 2, newVersion: true });
+    await submitQuote(act(sales), q.id, now);
+    await markSent(act(sales), q.id, now);
+    await customerDecision(act(sales), q.id, true, now);
+    const row = await db.quote.findUniqueOrThrow({ where: { id: q.id }, include: { versions: true } });
+    expect(row.status).toBe("SYNC_PENDING");
+    expect(row.versions.find((v) => v.version === 1)?.lockedAt).not.toBeNull(); // v1 kept as sent
+  });
+
+  it("two workers saving from the same screen: one is saved, the other is refused and nothing is lost silently", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    const v = await view(q.id);
+    await saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 30 }], {}, v);
+    await expect(saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 40 }], {}, v)).rejects.toMatchObject({ code: "STALE_VERSION" });
+    const cur = await db.quote.findUniqueOrThrow({ where: { id: q.id }, include: { versions: { include: { lines: true } } } });
+    expect(cur.versions).toHaveLength(1);
+    expect(cur.versions[0]!.lines[0]!.qty).toBe(30);
+  });
+
+  it("simultaneous saves from the same view: exactly one wins", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    const v = await view(q.id);
+    const r = await Promise.allSettled([
+      saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 30 }], {}, v),
+      saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 40 }], {}, v),
+    ]);
+    expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
+    expect(r.find((x) => x.status === "rejected")).toMatchObject({ reason: { code: "STALE_VERSION" } });
+  });
+
+  it("a decision taken from a screen that predates a new version is refused", async () => {
+    const { sales, opp } = await setup();
+    const q = await createQuote(act(sales), opp.id, OK, null);
+    await submitQuote(act(sales), q.id, now);
+    await markSent(act(sales), q.id, now);
+    const sentView = await view(q.id);
+    await saveQuote(act(sales), q.id, [{ ...OK[0]!, qty: 25 }]); // v2 in DRAFT
+    await submitQuote(act(sales), q.id, now);
+    await markSent(act(sales), q.id, now); // v2 is SENT again: same status, newer version
+    await expect(customerDecision(act(sales), q.id, true, now, sentView)).rejects.toMatchObject({ code: "STALE_VERSION" });
+    await customerDecision(act(sales), q.id, true, now, await view(q.id));
+    expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("SYNC_PENDING");
   });
 });

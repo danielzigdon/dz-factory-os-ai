@@ -43,6 +43,11 @@ function parseLines(raw: unknown): LineInput[] {
   return r.data;
 }
 const s = (fd: FormData, k: string) => String(fd.get(k) ?? "");
+/** LOCAL-11: the version and status the form was rendered with. Missing fields are not checked (older clients). */
+const view = (fd: FormData): quotes.QuoteView => ({
+  ...(fd.has("viewVersionId") ? { versionId: s(fd, "viewVersionId") || null } : {}),
+  ...(fd.has("viewStatus") ? { status: s(fd, "viewStatus") } : {}),
+});
 
 async function run(fn: () => Promise<unknown>, path: string): Promise<ActionResult> {
   try {
@@ -65,21 +70,33 @@ export async function previewAction(lines: unknown, options?: unknown) {
     throw e;
   }
 }
+/** End of the chosen day, Israel time. A malformed date is refused rather than stored as "no date". */
+function untilDate(raw: string): Date | null {
+  if (!raw) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) throw new HttpError(400, "INVALID_DATE");
+  const d = new Date(`${raw}T23:59:59+02:00`);
+  if (Number.isNaN(d.getTime())) throw new HttpError(400, "INVALID_DATE");
+  return d;
+}
 export async function createQuoteAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
   const opp = s(fd, "opportunityId");
-  const until = s(fd, "validUntil");
-  return run(() => quotes.createQuote(a, opp, parseLines(s(fd, "lines")), until ? new Date(`${until}T23:59:59+02:00`) : null, parseOptions(s(fd, "options"))), `/opportunities/${opp}`);
+  return run(() => quotes.createQuote(a, opp, parseLines(s(fd, "lines")), untilDate(s(fd, "validUntil")), parseOptions(s(fd, "options"))), `/opportunities/${opp}`);
 }
 export async function saveQuoteAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
-  return run(() => quotes.saveQuote(a, s(fd, "quoteId"), parseLines(s(fd, "lines")), parseOptions(s(fd, "options"))), `/opportunities/${s(fd, "opportunityId")}`);
+  return run(() => quotes.saveQuote(a, s(fd, "quoteId"), parseLines(s(fd, "lines")), parseOptions(s(fd, "options")), view(fd), fd.has("validUntil") ? untilDate(s(fd, "validUntil")) : undefined), `/opportunities/${s(fd, "opportunityId")}`);
 }
 export async function quoteStepAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
   const q = s(fd, "quoteId");
   const step = s(fd, "step");
-  const fn = { submit: () => quotes.submitQuote(a, q), sent: () => quotes.markSent(a, q), accepted: () => quotes.customerDecision(a, q, true), rejected: () => quotes.customerDecision(a, q, false) }[step];
+  const v = view(fd);
+  const now = new Date();
+  const fn = {
+    submit: () => quotes.submitQuote(a, q, now, v), sent: () => quotes.markSent(a, q, now, v),
+    accepted: () => quotes.customerDecision(a, q, true, now, v), rejected: () => quotes.customerDecision(a, q, false, now, v),
+  }[step];
   if (!fn) return { error: "INVALID_TRANSITION" };
   return run(fn, `/opportunities/${s(fd, "opportunityId")}`);
 }

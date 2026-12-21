@@ -22,6 +22,15 @@ async function lockQuote(tx: Tx, expected: { id: string; status: string; current
   }
 }
 
+/** LOCAL-11: what the caller's screen showed. A decision made from an older view is refused, never applied to newer data. */
+export type QuoteView = { versionId?: string | null; status?: string };
+function assertView(q: { status: string; currentVersionId: string | null }, view?: QuoteView) {
+  if (!view) return;
+  if (view.versionId !== undefined && view.versionId !== q.currentVersionId) throw conflict("STALE_VERSION");
+  if (view.status !== undefined && view.status !== q.status) throw conflict("STALE_VERSION");
+}
+const isExpired = (q: { validUntil: Date | null }, now: Date) => !!q.validUntil && q.validUntil.getTime() < now.getTime();
+
 
 async function loadOpportunity(actor: Actor, id: string, action: "read" | "create" | "update") {
   const opp = await db.opportunity.findUnique({ where: { id }, include: { lead: { include: { originalOwner: true, actingOwner: true } } } });
@@ -92,13 +101,16 @@ export async function createQuote(actor: Actor, opportunityId: string, lines: Li
  * A-03: saving changes. An unlocked DRAFT version is replaced in place; any other state (R-22: all but ORDER_LINKED)
  * gets a new version and the quote goes back to DRAFT. A locked version is never touched (DB trigger too).
  */
-export async function saveQuote(actor: Actor, quoteId: string, lines: LineInput[], opts: QuoteOptions = {}) {
+export async function saveQuote(actor: Actor, quoteId: string, lines: LineInput[], opts: QuoteOptions = {}, view?: QuoteView, validUntil?: Date | null) {
   const { q } = await loadQuote(actor, quoteId, "update");
+  assertView(q, view);
   if (q.origin !== "internal") throw conflict("READ_ONLY_PRIORITY_QUOTE");
   if (!canRevise(q.status)) throw conflict("INVALID_TRANSITION");
   const cur = await db.quoteVersion.findUniqueOrThrow({ where: { id: q.currentVersionId! } });
   return db.$transaction(async (tx) => {
     await lockQuote(tx, q);
+    // A revision may carry a new validity date; this is how an expired offer goes out again (LOCAL-11).
+    if (validUntil !== undefined) await tx.quote.update({ where: { id: q.id }, data: { validUntil } });
     if (q.status === "DRAFT" && !cur.lockedAt) {
       await tx.quoteLine.deleteMany({ where: { quoteVersionId: cur.id } });
       await tx.quoteVersion.delete({ where: { id: cur.id } });
@@ -120,8 +132,9 @@ async function lockAndApprove(tx: Tx, quoteId: string, versionId: string, now: D
 }
 
 /** DRAFT → REVIEW. Within the synthetic thresholds (Q-04 default) the version is approved and locked at once. */
-export async function submitQuote(actor: Actor, quoteId: string, now = new Date()) {
+export async function submitQuote(actor: Actor, quoteId: string, now = new Date(), view?: QuoteView) {
   const { q } = await loadQuote(actor, quoteId, "update");
+  assertView(q, view);
   if (!canMoveQuote(q.status, "REVIEW")) throw conflict("INVALID_TRANSITION");
   const v = await db.quoteVersion.findUniqueOrThrow({ where: { id: q.currentVersionId! } });
   const needs = ((v.snapshot as { needsApproval?: string[] }).needsApproval ?? []);
@@ -163,9 +176,12 @@ export async function decideApproval(actor: Actor, approvalId: string, approve: 
 }
 
 /** APPROVED_INTERNAL → SENT (recorded only; nothing is e-mailed from the synthetic environment). */
-export async function markSent(actor: Actor, quoteId: string) {
+export async function markSent(actor: Actor, quoteId: string, now = new Date(), view?: QuoteView) {
   const { q } = await loadQuote(actor, quoteId, "update");
+  assertView(q, view);
   if (!canMoveQuote(q.status, "SENT")) throw conflict("INVALID_TRANSITION");
+  // An offer past its validity date cannot go out; the user revises it (new version) or creates a new quote.
+  if (isExpired(q, now)) throw conflict("QUOTE_EXPIRED");
   await db.$transaction(async (tx) => {
     await lockQuote(tx, q);
     await tx.quote.update({ where: { id: q.id }, data: { status: "SENT" } });
@@ -177,9 +193,12 @@ export async function markSent(actor: Actor, quoteId: string) {
  * Customer answer. Accepted → ACCEPTED_CUSTOMER → SYNC_PENDING with one sync job keyed by idempotency_key (AC3.6),
  * and the opportunity is WON. There is no web path to SYNCED: only the integration service may set link_verified_at.
  */
-export async function customerDecision(actor: Actor, quoteId: string, accepted: boolean, now = new Date()) {
+export async function customerDecision(actor: Actor, quoteId: string, accepted: boolean, now = new Date(), view?: QuoteView) {
   const { q, opp } = await loadQuote(actor, quoteId, "update");
+  assertView(q, view);
   if (!canMoveQuote(q.status, accepted ? "ACCEPTED_CUSTOMER" : "REJECTED")) throw conflict("INVALID_TRANSITION");
+  // Acceptance after the validity date is refused even before the nightly expiry job has run.
+  if (accepted && isExpired(q, now)) throw conflict("QUOTE_EXPIRED");
   await db.$transaction(async (tx) => {
     await lockQuote(tx, q);
     if (!accepted) {

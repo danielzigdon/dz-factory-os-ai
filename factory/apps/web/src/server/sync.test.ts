@@ -179,6 +179,15 @@ describe("AC4.7 link verification", () => {
     expect(await db.quote.count({ where: { priorityQuoteId: "PQ26901" } })).toBe(1); // the original import only
     await expect(db.quote.update({ where: { id: q.id }, data: { status: "SYNCED" } })).rejects.toThrow(/quotes_synced_requires_link/);
   });
+  it("LOCAL-11: same customer and net but a different VAT amount keeps the quote pending", async () => {
+    await sync();
+    const { sales, q } = await acceptedQuote(LINES, "C1003");
+    await setExternalDocument(act(sales), q.id, "PQ26902");
+    await sync({}, new Date(asOf.getTime() + 60_000));
+    expect(await db.quote.findUniqueOrThrow({ where: { id: q.id } })).toMatchObject({ status: "SYNC_PENDING", linkVerifiedAt: null, priorityQuoteId: null });
+    const err = await db.syncError.findFirstOrThrow({ where: { entity: "quote_links", resolvedAt: null } });
+    expect(err.message).toMatch(/מע״מ לא תואם: 45000 ב-Priority, 45360 בהצעה/);
+  });
 });
 
 describe("integration worker lease", () => {

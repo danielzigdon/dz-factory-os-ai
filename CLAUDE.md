@@ -783,3 +783,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — synthetic calculator rules: price unit (m² / part), sides, primer per side, masking points per part, finish %, quote-level urgency (on goods after minimum) and delivery (flat, outside minimum), per-line breakdown, table version `SYN-2026-12` stored in each quote version, "needs review" lines are estimates → approval. Defaults reproduce all 22 golden cases. Hand-worked cases in `pricing.test.ts` (+8), version persistence in `quotes.test.ts`. Editor has the new fields and shows the breakdown. Domain 106, web 150, Playwright 93/93, build clean.
 - Next — ChatGPT: add LOCAL-10 to the recheck batch (please re-derive the expected values independently). Claude builds LOCAL-11 next.
 - Blocked — real price rules stay Q-04/Q-07/Q-09; hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-11 READY_FOR_REVIEW
+- Done — expiry enforced on send and accept (QUOTE_EXPIRED, before the nightly job too); a revision can carry a new validity date; every quote form posts the version + status it showed and a stale save/decision gets STALE_VERSION (two screens, same draft: one wins); link verification now matches customer, net and VAT (`PQuote.vat`, mock PQ26902 has a different VAT and stays pending); a lost reply shows "unknown, refresh and check" instead of crashing. Unit web 156, Playwright 94/94 (new LOCAL-11 browser test in leads.spec.ts), build clean.
+- Next — ChatGPT: recheck batch now LOCAL-01 follow-up, 04, 06, 07, 08, 09, 10, 11, 26, invite fragment. Claude builds LOCAL-12 (many-to-many units/lots) next.
+- Blocked — hosted Preview waits on Daniel's decision card.
