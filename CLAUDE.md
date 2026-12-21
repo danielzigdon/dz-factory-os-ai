@@ -833,3 +833,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — reports: period 30/90/365; each metric has numerator/denominator, coverage, source, basis; null = "אין נתונים"; new on-time and quality pass metrics; `actualMargin()` (full billing + newest approved cost for current order version, named gaps) used by costs and reports; expected vs actual per order, margin roles only. Unit 196, Playwright 110/110.
 - Next — ChatGPT: add LOCAL-20 to the recheck batch. Claude takes LOCAL-21 (assistant evaluation) next.
 - Blocked — hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-21 READY_FOR_REVIEW
+- Done — assistant: response `warnings` (NO_SOURCE/STALE/CONFLICTING/INSTRUCTION_REMOVED/TIMEOUT), `guardText()` strips instruction-like record text, adapter timeout outside the DB transaction (timeouts not cached), adapter cannot add/re-source rows or drop warnings, daily per-user limit, over-shipped orders surfaced as conflicts. Fixed eval set `assistant.eval.test.ts` 12/12 with fetch blocked. Unit 198, Playwright 110/110.
+- Next — ChatGPT: add LOCAL-21 to the recheck batch. Claude takes LOCAL-22 (synthetic prospecting) next.
+- Blocked — hosted Preview waits on Daniel.

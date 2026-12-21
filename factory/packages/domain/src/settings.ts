@@ -21,6 +21,9 @@ export const SETTING_RULES = {
   "integration.retry_limit": int(0, 10, "ניסיונות חוזרים לסנכרון", "ניסיונות"),
   "ai.enabled": { type: "bool", label: "עוזרת תפעולית פעילה" },
   "ai.requests_per_minute": int(1, 120, "בקשות לעוזרת לדקה", "בקשות"),
+  "ai.daily_requests_per_user": int(1, 2000, "בקשות לעוזרת ליום לכל משתמש", "בקשות"),
+  "ai.timeout_ms": int(500, 30000, "זמן המתנה מרבי לתשובת העוזרת", "מילישניות"),
+  "ai.stale_source_hours": int(1, 168, "מקור נחשב ישן אחרי", "שעות"),
 } as const satisfies Record<string, Rule>;
 export type AdminSettingKey = keyof typeof SETTING_RULES;
 export function settingMax(key: AdminSettingKey): number {

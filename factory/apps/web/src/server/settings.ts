@@ -18,6 +18,9 @@ export const DEFAULT_SETTINGS = {
   "integration.retry_limit": 3,
   "ai.enabled": true,
   "ai.requests_per_minute": 20,
+  "ai.daily_requests_per_user": 200,
+  "ai.timeout_ms": 5000,
+  "ai.stale_source_hours": 24,
 } as const;
 export type SettingKey = keyof typeof DEFAULT_SETTINGS;
 
