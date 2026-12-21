@@ -773,3 +773,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — S03 customer card: open actions with the next action (earliest due open task on the customer's leads, in lead + task scope) and internal quote history (version, status, net; scope = opportunity list; snapshot cost/margin never leave the server). `oppScope` exported from `quotes.ts`. Test in `mirror-scope.test.ts` (sales own scope, manager all, finance quotes without tasks). Playwright 93/93, typecheck/lint/build clean.
 - Next — ChatGPT: add LOCAL-08 to the recheck batch. Claude builds LOCAL-09 next.
 - Blocked — hosted Preview waits on Daniel's decision card.
+
+### 2026-12-21 · Claude · LOCAL-09 READY_FOR_REVIEW
+- Done — lead card shows ownership history (absence/SLA transfer, from → to, active/returned) and who holds or completed each task; the absence browser test now covers one open and one completed task through start → history → return with nothing lost. Deputy-side browser flow not added (needs its own TOTP enrolment); service + TC-DEL-11 cover it. Unit web 149, Playwright 93/93.
+- Next — ChatGPT: recheck batch now LOCAL-01 follow-up, 04, 06, 07, 08, 09, 26, invite fragment. Claude builds LOCAL-10 (synthetic pricing units) next.
+- Blocked — hosted Preview waits on Daniel's decision card.

@@ -68,7 +68,18 @@ export async function getLead(actor: Actor, leadId: string) {
       opportunity: { select: { id: true, stage: true } },
     },
   });
-  return redactSensitive(lead, actor.role);
+  // LOCAL-09: ownership history (absence and SLA transfers) and who holds or closed each task, by name.
+  const transfers = await db.ownershipTransfer.findMany({ where: { leadId }, orderBy: { transferredAt: "desc" }, take: 50 });
+  const ids = [...new Set([...transfers.flatMap((t) => [t.originalOwnerId, t.actingOwnerId]),
+    ...lead.tasks.flatMap((t) => [t.assignedToId, t.completedById])].filter((x): x is string => !!x))];
+  const names = new Map((await db.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } })).map((u) => [u.id, u.name]));
+  const name = (id: string | null) => (id ? names.get(id) ?? null : null);
+  return redactSensitive({
+    ...lead,
+    tasks: lead.tasks.map((t) => ({ ...t, assignedToName: name(t.assignedToId), completedByName: name(t.completedById) })),
+    ownershipHistory: transfers.map((t) => ({ id: t.id, reason: t.reason, transferredAt: t.transferredAt, returnedAt: t.returnedAt,
+      from: name(t.originalOwnerId), to: name(t.actingOwnerId) })),
+  }, actor.role);
 }
 
 /** AC1.7: assignment sets the original owner and status ASSIGNED, with one audit row. */

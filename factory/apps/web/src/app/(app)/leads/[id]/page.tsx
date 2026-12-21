@@ -8,6 +8,8 @@ import { fmtDate, MATCH_LABEL, RULE_LABEL, SOURCE_LABEL } from "@/lib/labels";
 import { Card, Pill } from "@/components/ui";
 import { AssignForm, CompleteTaskButton, CustomerSearch, DuplicateActions, InteractionForm, StatusButtons, TaskForm } from "../../forms";
 
+const TRANSFER_LABEL: Record<string, string> = { manual_absence: "היעדרות", sla_auto: "העברה אוטומטית בחריגת SLA" };
+
 export default async function LeadPage({ params }: { params: Promise<{ id: string }> }) {
   const actor = await requireActor();
   const { id } = await params;
@@ -84,12 +86,29 @@ export default async function LeadPage({ params }: { params: Promise<{ id: strin
               <li key={t.id} className="flex flex-wrap items-center gap-2 rounded-input bg-surface-raised p-3 text-sm">
                 <span className="flex-1">{t.title}</span>
                 <span className="text-text-secondary">{t.dueAt ? fmtDate(t.dueAt) : "ללא יעד"}</span>
+                {t.completedAt
+                  ? t.completedByName && <span className="text-text-secondary">הושלמה בידי {t.completedByName}</span>
+                  : t.assignedToName && <span className="text-text-secondary">אצל {t.assignedToName}</span>}
                 {t.completedAt ? <Pill tone="ok">הושלמה</Pill> : canUpdate && <CompleteTaskButton taskId={t.id} leadId={lead.id} label={t.title} />}
               </li>
             ))}
           </ul>
         )}
       </Card>
+      {lead.ownershipHistory.length > 0 && (
+        <Card className="space-y-2">
+          <h2 className="font-semibold">היסטוריית בעלות</h2>
+          <ol className="space-y-1 text-sm">
+            {lead.ownershipHistory.map((h) => (
+              <li key={h.id}>
+                <span className="text-text-secondary">{fmtDate(h.transferredAt)}</span>{" "}
+                {TRANSFER_LABEL[h.reason] ?? h.reason}: מ{h.from ?? "ללא בעלים"} אל {h.to ?? "—"}
+                {h.returnedAt ? <span className="text-text-secondary"> · הוחזר {fmtDate(h.returnedAt)}</span> : <Pill tone="info">פעיל</Pill>}
+              </li>
+            ))}
+          </ol>
+        </Card>
+      )}
       <Card className="space-y-3">
         <h2 className="font-semibold">תיעוד פעילות</h2>
         {canUpdate && status !== "MERGED" && <InteractionForm leadId={lead.id} />}

@@ -158,17 +158,39 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await row.getByRole("combobox", { name: "שיוך לנציג" }).selectOption({ label: "מנהלת (דמו)" });
     await row.getByRole("button", { name: "שיוך" }).click();
     await expect(page.getByRole("link", { name: LEAD.dupOld })).toHaveCount(0);
+    // LOCAL-09: one open and one completed task before the absence; neither may be lost.
+    await page.goto("/leads?f=all");
+    await page.getByRole("link", { name: LEAD.dupOld }).click();
+    await expect(page).toHaveURL(/\/leads\/[0-9a-f-]{36}$/);
+    const leadUrl = page.url();
+    for (const title of ["שיחת המשך (דמו)", "שליחת דוגמה (דמו)"]) {
+      await page.getByLabel("משימה חדשה").fill(title);
+      await page.getByRole("button", { name: "הוספת משימה" }).click();
+      await expect(page.getByText(title)).toBeVisible();
+    }
+    await page.getByRole("button", { name: "סימון כהושלמה: שליחת דוגמה (דמו)" }).click();
+    await expect(page.getByText("הושלמה בידי מנהלת (דמו)")).toBeVisible();
     await page.goto("/absence");
     await page.getByLabel("ממלא/ת מקום").selectOption({ label: "ממלא מקום (דמו)" });
     await page.getByRole("button", { name: "הפעלת מצב היעדרות" }).click();
     await expect(page.getByText(/פניות שהועברו: 1\./)).toBeVisible();
     await page.goto("/leads?f=all");
     await expect(card(page, LEAD.dupOld).getByText("ממלא מקום (דמו)")).toBeVisible();
+    await page.goto(leadUrl);
+    const history = page.getByRole("listitem").filter({ hasText: "היעדרות:" });
+    await expect(page.getByRole("heading", { name: "היסטוריית בעלות" })).toBeVisible();
+    await expect(history).toContainText("היעדרות: ממנהלת (דמו) אל ממלא מקום (דמו)");
+    await expect(history).toContainText("פעיל");
     await page.goto("/absence");
     await page.getByRole("button", { name: "סיום היעדרות והחזרת פניות" }).click();
     await expect(page.getByRole("button", { name: "הפעלת מצב היעדרות" })).toBeVisible();
     await page.goto("/leads?f=all");
     await expect(card(page, LEAD.dupOld).getByText("מנהלת (דמו)")).toBeVisible();
+    await page.goto(leadUrl);
+    await expect(history).toContainText("הוחזר");
+    await expect(page.getByText("שיחת המשך (דמו)")).toBeVisible();
+    await expect(page.getByText("אצל מנהלת (דמו)")).toBeVisible();
+    await expect(page.getByText("הושלמה בידי מנהלת (דמו)")).toBeVisible();
   });
 
   test("S05/AC3.3: a discounted quote needs approval; manager approves, sends, customer accepts → sync pending, WON", async () => {
