@@ -32,6 +32,52 @@ describe("AC3.3 calculator (synthetic table)", () => {
   });
 });
 
+// LOCAL-10 (A-03, AC3.3–AC3.5, doc 26 §5): units, sides, masking, primer, finish, urgency, delivery and table version.
+// Expected values worked by hand from SYNTHETIC_PRICE_TABLE; rounding is half-up once per component.
+describe("LOCAL-10 synthetic pricing rules", () => {
+  const piece: LineInput = { itemRef: "סוגר (דמו)", qty: 40, sqmPerPart: null, complexity: "medium", unit: "piece", sides: 2, primer: true, maskingPoints: 2, finish: "texture", discountPct: 5 };
+  it("prices per part with two sides, primer, masking and texture, itemised", () => {
+    const l = priceLine(piece);
+    expect(l.breakdown).toEqual({ coating: 176_000, primer: 32_000, masking: 24_000, extras: 0 });
+    expect(l).toMatchObject({ listPrice: 232_000, net: 220_400, estimatedCost: 133_280, costConfidence: "high" });
+  });
+  it("urgency applies to the goods total and delivery is added outside it", () => {
+    const r = calcQuote([piece], SYNTHETIC_PRICE_TABLE, { urgent: true, delivery: true });
+    expect(r).toMatchObject({ subtotal: 220_400, urgencyFee: 44_080, deliveryFee: 15_000, net: 279_480, vat: 50_306, total: 329_786, estimatedCost: 143_280, marginPct: 48.73, tableVersion: "SYN-2026-12" });
+  });
+  it("area basis with a metallic finish rounds half-up to the agora", () => {
+    const r = calcQuote([{ itemRef: "פרופיל (דמו)", qty: 10, sqmPerPart: 0.35, complexity: "complex", finish: "metallic" }]);
+    expect(r.lines[0]!.breakdown.coating).toBe(41_563); // 3.5 m² × 95 ₪ × 1.25 = 415.625 ₪
+    expect(r).toMatchObject({ net: 41_563, vat: 7_481, total: 49_044 });
+  });
+  it("the minimum covers goods only; urgency is computed on the minimum", () => {
+    const r = calcQuote([{ itemRef: "חלק (דמו)", qty: 1, sqmPerPart: null, complexity: "simple", unit: "piece" }], SYNTHETIC_PRICE_TABLE, { urgent: true });
+    expect(r).toMatchObject({ subtotal: 1_500, minimumApplied: true, urgencyFee: 5_000, net: 30_000 });
+  });
+  it("a line flagged for review is an estimate and needs approval", () => {
+    const r = calcQuote([{ ...piece, needsReview: true, discountPct: 0 }]);
+    expect(r.costConfidence).toBe("low");
+    expect(r.needsApproval).toContain("cost_confidence");
+  });
+  it("a new table version changes new results and is recorded; the old version recomputes unchanged", () => {
+    const next = { ...SYNTHETIC_PRICE_TABLE, version: "SYN-2027-01", pricePerPiece: { ...SYNTHETIC_PRICE_TABLE.pricePerPiece, medium: 2600 } };
+    expect(calcQuote([piece], next).tableVersion).toBe("SYN-2027-01");
+    expect(priceLine(piece, next).breakdown.coating).toBe(183_040);
+    expect(priceLine(piece).breakdown.coating).toBe(176_000);
+  });
+  it("defaults reproduce the earlier area-only result exactly", () => {
+    const base = { itemRef: "X", qty: 12, sqmPerPart: 0.8, complexity: "medium" as const, extras: 1_000, discountPct: 3 };
+    expect(priceLine({ ...base, unit: "sqm", sides: 1, primer: false, maskingPoints: 0, finish: "standard" })).toEqual({ ...priceLine(base), unit: "sqm", sides: 1, primer: false, maskingPoints: 0, finish: "standard" });
+  });
+  it("rejects unknown units, sides, finishes and negative masking", () => {
+    expect(() => priceLine({ ...piece, unit: "kg" as never })).toThrow("INVALID_UNIT");
+    expect(() => priceLine({ ...piece, sides: 3 as never })).toThrow("INVALID_SIDES");
+    expect(() => priceLine({ ...piece, finish: "gold" as never })).toThrow("INVALID_FINISH");
+    expect(() => priceLine({ ...piece, finish: "toString" as never })).toThrow("INVALID_FINISH");
+    expect(() => priceLine({ ...piece, maskingPoints: -1 })).toThrow("INVALID_MASKING");
+  });
+});
+
 describe("AC3.2 state machines: every pair checked exhaustively", () => {
   const leadAllowed = new Set(["NEW>TRIAGE", "NEW>ASSIGNED", "NEW>MERGED", "NEW>DISQUALIFIED", "TRIAGE>ASSIGNED", "TRIAGE>DISQUALIFIED", "TRIAGE>MERGED", "ASSIGNED>ASSIGNED", "ASSIGNED>CONTACTED", "ASSIGNED>DISQUALIFIED", "ASSIGNED>MERGED", "CONTACTED>QUALIFIED", "CONTACTED>DISQUALIFIED", "CONTACTED>ASSIGNED"]);
   it("lead: only listed transitions; never QUOTED/WON", () => {

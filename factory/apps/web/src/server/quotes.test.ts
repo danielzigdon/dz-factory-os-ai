@@ -43,6 +43,20 @@ describe("AC3.1 versions and DB lock (A-03)", () => {
     expect((await db.quote.findUniqueOrThrow({ where: { id: q.id } })).status).toBe("DRAFT");
   });
 
+  it("LOCAL-10: options, rules and table version are stored per version; a locked version keeps its own price", async () => {
+    const { sales, opp } = await setup();
+    const line: LineInput = { itemRef: "סוגר (דמו)", qty: 40, sqmPerPart: null, complexity: "medium", unit: "piece", sides: 2, primer: true, maskingPoints: 2, finish: "texture" };
+    const q = await createQuote(act(sales), opp.id, [line], null, { urgent: true, delivery: true });
+    const v1 = await db.quoteVersion.findFirstOrThrow({ where: { quoteId: q.id, version: 1 } });
+    expect(v1.snapshot).toMatchObject({ options: { urgent: true, delivery: true }, tableVersion: "SYN-2026-12", subtotal: 232_000, urgencyFee: 46_400, deliveryFee: 15_000, net: 293_400 });
+    expect((v1.snapshot as { lines: { breakdown: unknown }[] }).lines[0]!.breakdown).toEqual({ coating: 176_000, primer: 32_000, masking: 24_000, extras: 0 });
+    await submitQuote(act(sales), q.id);
+    await saveQuote(act(sales), q.id, [{ ...line, sides: 1 }], {});
+    const v2 = await db.quoteVersion.findFirstOrThrow({ where: { quoteId: q.id, version: 2 } });
+    expect(v2.snapshot).toMatchObject({ options: { urgent: false, delivery: false }, urgencyFee: 0, deliveryFee: 0, subtotal: 150_000 });
+    expect((await db.quoteVersion.findFirstOrThrow({ where: { quoteId: q.id, version: 1 } })).snapshot).toMatchObject({ net: 293_400 });
+  });
+
   it("the database refuses UPDATE/DELETE of a locked version and its lines", async () => {
     const { sales, opp } = await setup();
     const q = await createQuote(act(sales), opp.id, OK, null);

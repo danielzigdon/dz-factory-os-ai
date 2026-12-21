@@ -1,7 +1,7 @@
 "use client";
 import { useActionState, useEffect, useId, useState, useTransition } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { LOST_REASONS, LOST_REASON_LABEL, type LineInput, type QuoteCalc } from "@yc/domain";
+import { LOST_REASONS, LOST_REASON_LABEL, type Finish, type LineInput, type QuoteCalc, type QuoteOptions } from "@yc/domain";
 import { APPROVAL_REASON_LABEL, COMPLEXITY_LABEL, CONFIDENCE_LABEL, ERROR_LABEL, fmtMoney } from "@/lib/labels";
 import { btnGhost, btnPrimary, input } from "@/components/ui";
 import { ReauthField } from "@/components/reauth-field";
@@ -13,23 +13,31 @@ function Err({ code }: { code?: string }) {
   return <p role="alert" className="text-sm text-danger">{ERROR_LABEL[code] ?? "הפעולה נכשלה."}</p>;
 }
 
-type Row = { itemRef: string; qty: string; sqmPerPart: string; complexity: "simple" | "medium" | "complex"; ral: string; extras: string; discountPct: string };
-const empty: Row = { itemRef: "", qty: "1", sqmPerPart: "", complexity: "medium", ral: "", extras: "", discountPct: "" };
+type Row = { itemRef: string; qty: string; sqmPerPart: string; complexity: "simple" | "medium" | "complex"; ral: string; extras: string; discountPct: string;
+  unit: "sqm" | "piece"; sides: "1" | "2"; primer: boolean; maskingPoints: string; finish: Finish; needsReview: boolean };
+const empty: Row = { itemRef: "", qty: "1", sqmPerPart: "", complexity: "medium", ral: "", extras: "", discountPct: "",
+  unit: "sqm", sides: "1", primer: false, maskingPoints: "", finish: "standard", needsReview: false };
 const toRow = (l: LineInput): Row => ({
   itemRef: l.itemRef, qty: String(l.qty), sqmPerPart: l.sqmPerPart == null ? "" : String(l.sqmPerPart), complexity: l.complexity,
   ral: l.ral ?? "", extras: l.extras ? String(l.extras / 100) : "", discountPct: l.discountPct ? String(l.discountPct) : "",
+  unit: l.unit ?? "sqm", sides: l.sides === 2 ? "2" : "1", primer: !!l.primer, maskingPoints: l.maskingPoints ? String(l.maskingPoints) : "",
+  finish: l.finish ?? "standard", needsReview: !!l.needsReview,
 });
+const FINISH_LABEL: Record<Finish, string> = { standard: "רגיל", texture: "מרקם", metallic: "מטאלי" };
 const num = (v: string) => (v.trim() === "" ? undefined : Number(v));
 function toLines(rows: Row[]): LineInput[] {
   return rows.map((r) => ({
     itemRef: r.itemRef.trim(), qty: Number(r.qty), sqmPerPart: r.sqmPerPart.trim() === "" ? null : Number(r.sqmPerPart), complexity: r.complexity,
     ral: r.ral.trim() || null, extras: Math.round((num(r.extras) ?? 0) * 100), discountPct: num(r.discountPct) ?? 0,
+    unit: r.unit, sides: r.sides === "2" ? 2 : 1, primer: r.primer, maskingPoints: num(r.maskingPoints) ?? 0, finish: r.finish, needsReview: r.needsReview,
   }));
 }
 
 /** S05 quote editor. Totals come from the server calculator, so cost data never reaches a browser that may not see it. */
-export function QuoteEditor({ opportunityId, quoteId, initial, revising }: { opportunityId: string; quoteId?: string; initial?: LineInput[]; revising?: boolean }) {
+export function QuoteEditor({ opportunityId, quoteId, initial, initialOptions, revising }: { opportunityId: string; quoteId?: string; initial?: LineInput[]; initialOptions?: QuoteOptions; revising?: boolean }) {
   const [rows, setRows] = useState<Row[]>(initial?.length ? initial.map(toRow) : [{ ...empty }]);
+  const [options, setOptions] = useState<QuoteOptions>({ urgent: !!initialOptions?.urgent, delivery: !!initialOptions?.delivery });
+  const optionsJson = JSON.stringify(options);
   const [calc, setCalc] = useState<Partial<QuoteCalc> | null>(null);
   const [calcErr, setCalcErr] = useState<string>();
   const [, startCalc] = useTransition();
@@ -41,18 +49,19 @@ export function QuoteEditor({ opportunityId, quoteId, initial, revising }: { opp
   useEffect(() => {
     const t = setTimeout(() => startCalc(async () => {
       if ((JSON.parse(json) as LineInput[]).some((l) => !l.itemRef)) { setCalc(null); setCalcErr(undefined); return; }
-      const res = await previewAction(json);
+      const res = await previewAction(json, optionsJson);
       if ("calc" in res) { setCalc(res.calc as Partial<QuoteCalc>); setCalcErr(undefined); } else { setCalc(null); setCalcErr(res.error); }
     }), 300);
     return () => clearTimeout(t);
-  }, [json]);
+  }, [json, optionsJson]);
 
-  const set = (i: number, k: keyof Row, v: string) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
+  const set = (i: number, k: keyof Row, v: string | boolean) => setRows((rs) => rs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   return (
     <form action={act} className="space-y-3">
       <input type="hidden" name="opportunityId" value={opportunityId} />
       {quoteId && <input type="hidden" name="quoteId" value={quoteId} />}
       <input type="hidden" name="lines" value={json} />
+      <input type="hidden" name="options" value={optionsJson} />
       {revising && <p className="text-sm text-warning">שמירה תיצור גרסה חדשה וההצעה תחזור לטיוטה. הגרסה הקודמת נשמרת נעולה.</p>}
       <ol className="space-y-3">
         {rows.map((row, i) => {
@@ -73,10 +82,34 @@ export function QuoteEditor({ opportunityId, quoteId, initial, revising }: { opp
               <div className="flex items-end">
                 <button type="button" className={btnGhost} aria-label={`מחיקת שורה ${i + 1}`} disabled={rows.length === 1} onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}><Trash2 aria-hidden size={16} /></button>
               </div>
+              <div className="col-span-2 flex flex-wrap items-end gap-3 md:col-span-8">
+                <label className="text-xs">יחידת תמחור
+                  <select aria-label={`שורה ${i + 1}: יחידת תמחור`} className={input} value={row.unit} onChange={(e) => set(i, "unit", e.target.value)}>
+                    <option value="sqm">לפי מ״ר</option><option value="piece">לפי חלק</option>
+                  </select>
+                </label>
+                <label className="text-xs">צדדים
+                  <select aria-label={`שורה ${i + 1}: צדדים`} className={input} value={row.sides} onChange={(e) => set(i, "sides", e.target.value)}>
+                    <option value="1">צד אחד</option><option value="2">שני צדדים</option>
+                  </select>
+                </label>
+                <label className="text-xs">גימור
+                  <select aria-label={`שורה ${i + 1}: גימור`} className={input} value={row.finish} onChange={(e) => set(i, "finish", e.target.value)}>
+                    {(["standard", "texture", "metallic"] as const).map((f) => <option key={f} value={f}>{FINISH_LABEL[f]}</option>)}
+                  </select>
+                </label>
+                <label className="text-xs">נקודות מיסוך לחלק<input aria-label={`שורה ${i + 1}: נקודות מיסוך`} className={`${input} w-28`} type="number" min={0} max={1000} step={1} inputMode="numeric" value={row.maskingPoints} onChange={(e) => set(i, "maskingPoints", e.target.value)} /></label>
+                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={row.primer} onChange={(e) => set(i, "primer", e.target.checked)} aria-label={`שורה ${i + 1}: שכבת יסוד`} />שכבת יסוד</label>
+                <label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={row.needsReview} onChange={(e) => set(i, "needsReview", e.target.checked)} aria-label={`שורה ${i + 1}: דורש בדיקה`} />דורש בדיקה (אין שרטוט / משטח תלת־ממדי)</label>
+              </div>
               {calc?.lines?.[i] && (
                 <p className="col-span-2 text-xs text-text-secondary md:col-span-8">
-                  {calc.lines[i]!.sqm} מ״ר · מחירון {fmtMoney(calc.lines[i]!.listPrice)} · נטו {fmtMoney(calc.lines[i]!.net)}
-                  {calc.lines[i]!.costConfidence === "low" && " · שטח משוער"}
+                  {calc.lines[i]!.unit === "piece" ? `${calc.lines[i]!.qty} חלקים` : `${calc.lines[i]!.sqm} מ״ר`} · צביעה {fmtMoney(calc.lines[i]!.breakdown?.coating)}
+                  {!!calc.lines[i]!.breakdown?.primer && ` · יסוד ${fmtMoney(calc.lines[i]!.breakdown!.primer)}`}
+                  {!!calc.lines[i]!.breakdown?.masking && ` · מיסוך ${fmtMoney(calc.lines[i]!.breakdown!.masking)}`}
+                  {!!calc.lines[i]!.breakdown?.extras && ` · תוספות ${fmtMoney(calc.lines[i]!.breakdown!.extras)}`}
+                  {` · מחירון ${fmtMoney(calc.lines[i]!.listPrice)} · נטו ${fmtMoney(calc.lines[i]!.net)}`}
+                  {calc.lines[i]!.costConfidence === "low" && (calc.lines[i]!.needsReview ? " · אומדן, דורש בדיקה" : " · שטח משוער")}
                 </p>
               )}
             </li>
@@ -84,6 +117,11 @@ export function QuoteEditor({ opportunityId, quoteId, initial, revising }: { opp
         })}
       </ol>
       <button type="button" className={btnGhost} onClick={() => setRows((rs) => [...rs, { ...empty }])}><Plus aria-hidden size={16} /> הוספת שורה</button>
+      <fieldset className="flex flex-wrap gap-4 text-sm">
+        <legend className="sr-only">תוספות להצעה כולה</legend>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.urgent} onChange={(e) => setOptions((o) => ({ ...o, urgent: e.target.checked }))} />דחוף</label>
+        <label className="flex items-center gap-2"><input type="checkbox" checked={!!options.delivery} onChange={(e) => setOptions((o) => ({ ...o, delivery: e.target.checked }))} />כולל הובלה</label>
+      </fieldset>
       {!quoteId && (
         <label className="block max-w-xs text-sm">בתוקף עד (לא חובה)<input name="validUntil" type="date" className={input} /></label>
       )}
@@ -104,13 +142,16 @@ export function Totals({ calc }: { calc: Partial<QuoteCalc> | null }) {
     <div aria-live="polite" className="space-y-1 rounded-input border border-border p-3 text-sm">
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
         <dt className="text-text-secondary">סה״כ שורות</dt><dd>{fmtMoney(calc.subtotal)}</dd>
-        {calc.minimumApplied && <><dt className="text-text-secondary">מינימום הזמנה</dt><dd>הוחל מינימום {fmtMoney(calc.net)}</dd></>}
+        {calc.minimumApplied && <><dt className="text-text-secondary">מינימום הזמנה</dt><dd>הוחל מינימום {fmtMoney(calc.net! - (calc.urgencyFee ?? 0) - (calc.deliveryFee ?? 0))}</dd></>}
+        {!!calc.urgencyFee && <><dt className="text-text-secondary">תוספת דחיפות</dt><dd>{fmtMoney(calc.urgencyFee)}</dd></>}
+        {!!calc.deliveryFee && <><dt className="text-text-secondary">הובלה</dt><dd>{fmtMoney(calc.deliveryFee)}</dd></>}
         <dt className="text-text-secondary">לפני מע״מ</dt><dd>{fmtMoney(calc.net)}</dd>
         <dt className="text-text-secondary">מע״מ</dt><dd>{fmtMoney(calc.vat)}</dd>
         <dt className="font-semibold">סה״כ לתשלום</dt><dd className="font-semibold">{fmtMoney(calc.total)}</dd>
         {calc.marginPct != null && <><dt className="text-text-secondary">רווחיות משוערת</dt><dd>{calc.marginPct}%</dd></>}
         {calc.costConfidence && <><dt className="text-text-secondary">ודאות עלות</dt><dd>{CONFIDENCE_LABEL[calc.costConfidence]}</dd></>}
       </dl>
+      {calc.tableVersion && <p className="text-xs text-text-secondary">טבלת מחירים סינתטית {calc.tableVersion} · ממתין להחלטה</p>}
       {!!calc.needsApproval?.length && <p className="text-warning">נדרש אישור מנהל: {calc.needsApproval.map((n) => APPROVAL_REASON_LABEL[n] ?? n).join(", ")}</p>}
     </div>
   );

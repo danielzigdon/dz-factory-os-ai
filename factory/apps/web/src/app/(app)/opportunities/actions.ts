@@ -1,7 +1,7 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { LOST_REASONS, type LineInput } from "@yc/domain";
+import { LOST_REASONS, type LineInput, type QuoteOptions } from "@yc/domain";
 import { requireActor } from "@/lib/session";
 import { HttpError } from "@/server/errors";
 import { authorize } from "@/server/actor";
@@ -18,8 +18,24 @@ const Line = z.object({
   ral: z.string().trim().max(20).nullable().optional(),
   extras: z.number().int().min(0).max(100_000_000).optional(),
   discountPct: z.number().min(0).max(100).optional(),
-});
+  // LOCAL-10: pricing unit, sides, primer, masking, finish, and a review flag for missing drawings / 3D surfaces.
+  unit: z.enum(["sqm", "piece"]).optional(),
+  sides: z.union([z.literal(1), z.literal(2)]).optional(),
+  primer: z.boolean().optional(),
+  maskingPoints: z.number().int().min(0).max(1000).optional(),
+  finish: z.enum(["standard", "texture", "metallic"]).optional(),
+  needsReview: z.boolean().optional(),
+}).strict();
 const Lines = z.array(Line).min(1).max(100);
+const Options = z.object({ urgent: z.boolean().optional(), delivery: z.boolean().optional() }).strict();
+
+function parseOptions(raw: unknown): QuoteOptions {
+  let v: unknown = raw ?? {};
+  if (typeof raw === "string") { try { v = JSON.parse(raw || "{}"); } catch { throw new HttpError(400, "INVALID_OPTIONS"); } }
+  const r = Options.safeParse(v);
+  if (!r.success) throw new HttpError(400, "INVALID_OPTIONS");
+  return r.data;
+}
 
 function parseLines(raw: unknown): LineInput[] {
   const r = Lines.safeParse(typeof raw === "string" ? JSON.parse(raw || "[]") : raw);
@@ -40,10 +56,10 @@ async function run(fn: () => Promise<unknown>, path: string): Promise<ActionResu
   return { ok: true };
 }
 
-export async function previewAction(lines: unknown) {
+export async function previewAction(lines: unknown, options?: unknown) {
   const a = await requireActor();
   try {
-    return { calc: quotes.previewQuote(a, parseLines(lines)) };
+    return { calc: quotes.previewQuote(a, parseLines(lines), parseOptions(options)) };
   } catch (e) {
     if (e instanceof HttpError) return { error: e.code };
     throw e;
@@ -53,11 +69,11 @@ export async function createQuoteAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
   const opp = s(fd, "opportunityId");
   const until = s(fd, "validUntil");
-  return run(() => quotes.createQuote(a, opp, parseLines(s(fd, "lines")), until ? new Date(`${until}T23:59:59+02:00`) : null), `/opportunities/${opp}`);
+  return run(() => quotes.createQuote(a, opp, parseLines(s(fd, "lines")), until ? new Date(`${until}T23:59:59+02:00`) : null, parseOptions(s(fd, "options"))), `/opportunities/${opp}`);
 }
 export async function saveQuoteAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();
-  return run(() => quotes.saveQuote(a, s(fd, "quoteId"), parseLines(s(fd, "lines"))), `/opportunities/${s(fd, "opportunityId")}`);
+  return run(() => quotes.saveQuote(a, s(fd, "quoteId"), parseLines(s(fd, "lines")), parseOptions(s(fd, "options"))), `/opportunities/${s(fd, "opportunityId")}`);
 }
 export async function quoteStepAction(_: ActionResult, fd: FormData) {
   const a = await requireActor();

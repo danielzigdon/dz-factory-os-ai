@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { canRevise, grantFor, LOST_REASON_LABEL, OPP_STAGE_LABEL, QUOTE_STATUS_LABEL, type LineInput, type OppStage, type QuoteCalc, type QuoteStatus } from "@yc/domain";
+import { canRevise, grantFor, LOST_REASON_LABEL, OPP_STAGE_LABEL, QUOTE_STATUS_LABEL, type LineInput, type OppStage, type QuoteCalc, type QuoteOptions, type QuoteStatus } from "@yc/domain";
 import { requireActor } from "@/lib/session";
 import { getOpportunity } from "@/server/quotes";
 import { HttpError } from "@/server/errors";
@@ -9,7 +9,7 @@ import { Card, Pill } from "@/components/ui";
 import { QuoteEditor, QuoteSteps, StageForm, Totals } from "../forms";
 import { LinkDocumentForm } from "../../ops/forms";
 
-type Snapshot = Partial<QuoteCalc> & { lines?: (LineInput & { sqm: number; net: number })[] };
+type Snapshot = Partial<QuoteCalc> & { lines?: (LineInput & { sqm: number; net: number })[]; options?: QuoteOptions };
 const STEPS: Partial<Record<QuoteStatus, ("submit" | "sent" | "accepted" | "rejected")[]>> = {
   DRAFT: ["submit"], APPROVED_INTERNAL: ["sent"], SENT: ["accepted", "rejected"],
 };
@@ -58,7 +58,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
               {q.validUntil && <span className="text-xs text-text-secondary">בתוקף עד {fmtDate(q.validUntil)}</span>}
             </div>
             {status === "DRAFT" && canUpdate && snap.lines ? (
-              <QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} />
+              <QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} initialOptions={snap.options} />
             ) : (
               <>
                 <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label={`שורות ההצעה, גרסה ${cur?.version}`}>
@@ -92,7 +92,7 @@ export default async function OpportunityPage({ params }: { params: Promise<{ id
             {canUpdate && status !== "DRAFT" && canRevise(status) && (
               <details className="rounded-input border border-border p-3">
                 <summary className="cursor-pointer text-sm font-semibold">עריכה כגרסה חדשה</summary>
-                <div className="pt-3"><QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} revising /></div>
+                <div className="pt-3"><QuoteEditor opportunityId={opp.id} quoteId={q.id} initial={snap.lines} initialOptions={snap.options} revising /></div>
               </details>
             )}
             {q.versions.length > 1 && (

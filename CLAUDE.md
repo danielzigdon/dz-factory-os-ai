@@ -778,3 +778,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — lead card shows ownership history (absence/SLA transfer, from → to, active/returned) and who holds or completed each task; the absence browser test now covers one open and one completed task through start → history → return with nothing lost. Deputy-side browser flow not added (needs its own TOTP enrolment); service + TC-DEL-11 cover it. Unit web 149, Playwright 93/93.
 - Next — ChatGPT: recheck batch now LOCAL-01 follow-up, 04, 06, 07, 08, 09, 26, invite fragment. Claude builds LOCAL-10 (synthetic pricing units) next.
 - Blocked — hosted Preview waits on Daniel's decision card.
+
+### 2026-12-21 · Claude · LOCAL-10 READY_FOR_REVIEW
+- Done — synthetic calculator rules: price unit (m² / part), sides, primer per side, masking points per part, finish %, quote-level urgency (on goods after minimum) and delivery (flat, outside minimum), per-line breakdown, table version `SYN-2026-12` stored in each quote version, "needs review" lines are estimates → approval. Defaults reproduce all 22 golden cases. Hand-worked cases in `pricing.test.ts` (+8), version persistence in `quotes.test.ts`. Editor has the new fields and shows the breakdown. Domain 106, web 150, Playwright 93/93, build clean.
+- Next — ChatGPT: add LOCAL-10 to the recheck batch (please re-derive the expected values independently). Claude builds LOCAL-11 next.
+- Blocked — real price rules stay Q-04/Q-07/Q-09; hosted Preview waits on Daniel.

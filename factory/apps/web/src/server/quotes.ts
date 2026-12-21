@@ -2,7 +2,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import {
   calcQuote, canMoveOpportunity, canMoveQuote, canRevise, grantFor, LOST_REASONS, redactSensitive, SYNTHETIC_PRICE_TABLE,
-  type Actor, type LineInput,
+  type Actor, type LineInput, type QuoteOptions,
 } from "@yc/domain";
 import type { Prisma } from "@yc/db";
 import { audit } from "./audit";
@@ -40,17 +40,19 @@ async function loadQuote(actor: Actor, id: string, action: "read" | "create" | "
   return { q, opp };
 }
 
-function parseLines(lines: LineInput[]) {
+function parseLines(lines: LineInput[], opts: QuoteOptions = {}) {
   try {
-    return calcQuote(lines, SYNTHETIC_PRICE_TABLE);
+    return calcQuote(lines, SYNTHETIC_PRICE_TABLE, opts);
   } catch (e) {
     throw badRequest((e as Error).message);
   }
 }
 
-async function writeVersion(tx: Tx, quoteId: string, version: number, lines: LineInput[], actorId: string) {
-  const calc = parseLines(lines);
-  const snapshot = { lines: calc.lines, subtotal: calc.subtotal, minimumApplied: calc.minimumApplied, net: calc.net, vat: calc.vat, total: calc.total, estimatedCost: calc.estimatedCost, marginPct: calc.marginPct, needsApproval: calc.needsApproval, priceTable: "synthetic" };
+async function writeVersion(tx: Tx, quoteId: string, version: number, lines: LineInput[], actorId: string, opts: QuoteOptions = {}) {
+  const calc = parseLines(lines, opts);
+  const options = { urgent: !!opts.urgent, delivery: !!opts.delivery };
+  const snapshot = { lines: calc.lines, options, tableVersion: calc.tableVersion, subtotal: calc.subtotal, minimumApplied: calc.minimumApplied,
+    urgencyFee: calc.urgencyFee, deliveryFee: calc.deliveryFee, net: calc.net, vat: calc.vat, total: calc.total, estimatedCost: calc.estimatedCost, marginPct: calc.marginPct, needsApproval: calc.needsApproval, priceTable: "synthetic" };
   const json = JSON.stringify(snapshot);
   const v = await tx.quoteVersion.create({
     data: {
@@ -69,18 +71,18 @@ async function writeVersion(tx: Tx, quoteId: string, version: number, lines: Lin
 }
 
 /** Live calculation for the editor; nothing is stored. Cost and margin are redacted by role like every read. */
-export function previewQuote(actor: Actor, lines: LineInput[]) {
+export function previewQuote(actor: Actor, lines: LineInput[], opts: QuoteOptions = {}) {
   if (!grantFor(actor.role, "quotes", "create") && !grantFor(actor.role, "quotes", "update")) throw forbidden();
-  return redactSensitive(parseLines(lines), actor.role);
+  return redactSensitive(parseLines(lines, opts), actor.role);
 }
 
 /** S05: a new internal quote (version 1, DRAFT) on an opportunity. */
-export async function createQuote(actor: Actor, opportunityId: string, lines: LineInput[], validUntil: Date | null) {
+export async function createQuote(actor: Actor, opportunityId: string, lines: LineInput[], validUntil: Date | null, opts: QuoteOptions = {}) {
   const opp = await loadOpportunity(actor, opportunityId, "create");
   if (opp.stage === "WON" || opp.stage === "LOST") throw conflict("OPPORTUNITY_CLOSED");
   return db.$transaction(async (tx) => {
     const q = await tx.quote.create({ data: { opportunityId, origin: "internal", status: "DRAFT", currency: "ILS", validUntil, idempotencyKey: randomUUID() } });
-    await writeVersion(tx, q.id, 1, lines, actor.id);
+    await writeVersion(tx, q.id, 1, lines, actor.id, opts);
     await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "create", after: { version: 1 } });
     return q;
   });
@@ -90,7 +92,7 @@ export async function createQuote(actor: Actor, opportunityId: string, lines: Li
  * A-03: saving changes. An unlocked DRAFT version is replaced in place; any other state (R-22: all but ORDER_LINKED)
  * gets a new version and the quote goes back to DRAFT. A locked version is never touched (DB trigger too).
  */
-export async function saveQuote(actor: Actor, quoteId: string, lines: LineInput[]) {
+export async function saveQuote(actor: Actor, quoteId: string, lines: LineInput[], opts: QuoteOptions = {}) {
   const { q } = await loadQuote(actor, quoteId, "update");
   if (q.origin !== "internal") throw conflict("READ_ONLY_PRIORITY_QUOTE");
   if (!canRevise(q.status)) throw conflict("INVALID_TRANSITION");
@@ -100,12 +102,12 @@ export async function saveQuote(actor: Actor, quoteId: string, lines: LineInput[
     if (q.status === "DRAFT" && !cur.lockedAt) {
       await tx.quoteLine.deleteMany({ where: { quoteVersionId: cur.id } });
       await tx.quoteVersion.delete({ where: { id: cur.id } });
-      await writeVersion(tx, q.id, cur.version, lines, actor.id);
+      await writeVersion(tx, q.id, cur.version, lines, actor.id, opts);
       await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "edit_draft", after: { version: cur.version } });
       return { version: cur.version, newVersion: false };
     }
     const next = cur.version + 1;
-    await writeVersion(tx, q.id, next, lines, actor.id);
+    await writeVersion(tx, q.id, next, lines, actor.id, opts);
     await tx.quote.update({ where: { id: q.id }, data: { status: "DRAFT" } });
     await audit(tx, { actorId: actor.id, entity: "quotes", entityId: q.id, action: "new_version", before: { version: cur.version, status: q.status }, after: { version: next, status: "DRAFT" } });
     return { version: next, newVersion: true };
