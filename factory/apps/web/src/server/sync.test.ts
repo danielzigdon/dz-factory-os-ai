@@ -215,3 +215,19 @@ it("rejects a different company before writing any mirror records", async () => 
   await expect(runSync(db, b, { trigger: "manual", now: asOf })).rejects.toThrow("DEMO-A");
   expect(await db.order.count()).toBe(0);
 });
+
+describe("LOCAL-23 recovery after a stop", () => {
+  it("a run left 'running' by a stopped worker is closed as failed; failures stay queued and a rerun adds no duplicates", async () => {
+    const stuck = await db.syncRun.create({ data: { trigger: "schedule", startedAt: new Date(asOf.getTime() - 3_600_000) } });
+    const first = await sync();
+    expect(await db.syncRun.findUniqueOrThrow({ where: { id: stuck.id } })).toMatchObject({ status: "failed", stats: { error: "Worker interrupted" } });
+    const errorsAfterFirst = await db.syncError.count({ where: { resolvedAt: null } });
+    expect(errorsAfterFirst).toBeGreaterThan(0); // the seeded bad records wait in the failure queue
+    const counts = async () => [await db.customer.count(), await db.order.count(), await db.orderLine.count(), await db.shipment.count(), await db.invoice.count()];
+    const before = await counts();
+    const second = await sync();
+    expect(await counts()).toEqual(before);
+    expect(await db.syncError.count({ where: { resolvedAt: null } })).toBe(errorsAfterFirst);
+    expect([first.status, second.status]).toEqual(["partial", "partial"]);
+  });
+});

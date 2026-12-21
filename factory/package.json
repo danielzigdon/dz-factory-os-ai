@@ -12,7 +12,8 @@
     "db:up": "bash scripts/db-local.sh start",
     "db:down": "bash scripts/db-local.sh stop",
     "db:migrate": "pnpm --filter @yc/db migrate",
-    "db:seed": "pnpm --filter @yc/db seed"
+    "db:seed": "pnpm --filter @yc/db seed",
+    "drill:backup": "bash scripts/backup-drill.sh"
   },
   "devDependencies": {
     "@types/node": "22.20.8",

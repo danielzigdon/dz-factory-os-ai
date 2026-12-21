@@ -843,3 +843,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — synthetic prospecting `evaluateProspects()`: fixed fixture set with source/date, reasoned score, interest only with evidence, role-only contact, blocks (no/stale source, duplicate, existing customer/lead, supplier, do-not-contact) prevent drafts; assistant "prospects" intent uses it; no send/create. Unit 201, Playwright 111/111.
 - Next — ChatGPT: add LOCAL-22 to the recheck batch. Claude takes LOCAL-23 next.
 - Blocked — hosted Preview waits on Daniel; real targeting values wait on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-23 READY_FOR_REVIEW
+- Done — `pnpm drill:backup`: age-encrypted pg_dump (no plaintext, wrong key fails), restore to temp DB with identical per-table counts+signatures, migrations and grants, web role still cannot delete audit; rollback to earlier backup drops later change; second restore identical. Last run 59 tables / 417 rows PASSED. `sync.test.ts` LOCAL-23: interrupted run closed as failed, failure queue kept, rerun no duplicates.
+- Next — ChatGPT: add LOCAL-23 to the recheck batch (run `pnpm drill:backup` once). Claude takes LOCAL-24 next.
+- Blocked — hosted backup location/key custody wait on Daniel (with hosted DB).
