@@ -85,8 +85,8 @@ Write access must work for both agents for this protocol to function. This file 
 | WEBSITE-FACADE-01 | Add Daniel-supplied factory exterior photograph to the protected website Preview | ChatGPT | VERIFIED | Crop phone screenshot borders and parked vehicles; preserve visible company sign; strip metadata; verify actual Preview; keep other images unchanged |
 | WEBSITE-PHOTOS-02 | Add a curated set of additional Daniel-supplied product and process photographs to the protected website Preview | ChatGPT | VERIFIED | Three distinct photos, no identifiable workers or screenshot borders, optimized metadata-free assets, accessible captions, live Preview verification |
 | WEBSITE-PHOTOS-02-REVIEW | Independently review the additional photo assets and live gallery behavior | Claude | VERIFIED | Image/caption accuracy, metadata, dialog keyboard interaction, and viewport tests verified; live Preview checked by ChatGPT; no Production |
-| WEBSITE-ABOUT-STORY-01 | Add a photo-led factory-origin story to About | ChatGPT | READY_FOR_REVIEW | User-supplied setup and current-state photos, clear chronology, responsive accessible layout, protected Preview verified |
-| WEBSITE-DESIGN-02 | Apply Daniel-selected 1+2+6 direction to the protected company Preview: forest/graphite base, cobalt/orange accents, photo carousel | ChatGPT | READY_FOR_REVIEW | Use supplied factory photos, accessible controls and reduced-motion support, responsive layout, Preview only |
+| WEBSITE-ABOUT-STORY-01 | Add a photo-led factory-origin story to About | ChatGPT | VERIFIED | User-supplied setup and current-state photos, clear chronology, responsive accessible layout, protected Preview verified |
+| WEBSITE-DESIGN-02 | Apply Daniel-selected 1+2+6 direction to the protected company Preview: forest/graphite base, cobalt/orange accents, photo carousel | ChatGPT | VERIFIED | Use supplied factory photos, accessible controls and reduced-motion support, responsive layout, Preview only |
 | WEBSITE-DESIGN-03 | Build separate protected Preview variants matching numbered references 1, 2 and 6 | ChatGPT | READY_FOR_REVIEW | Three distinct, switchable homepage mockups; company photos/copy; accessible and responsive; Preview only |
 | WEBSITE-DESIGN-04 | Expand numbered website design comparison with three additional clearly differentiated concepts | ChatGPT | READY_FOR_REVIEW | Separate labeled variants, clear distinguishing descriptions, mobile-ready controls; protected Preview only |
 | IMP-01 | Lighthouse fixes on company Preview (favicon 404, label-in-name, theme-color) | Claude | VERIFIED | No visual/copy change; Lighthouse mobile ≥ 90; suite passes |
@@ -103,7 +103,7 @@ Write access must work for both agents for this protocol to function. This file 
 | BUILD-P4 | Phase 4 / Sprint 4: mock Priority mirror, sync center, supplier prices, reports, users (AC4.x, S01/S03/S07–S12) | Claude | READY_FOR_REVIEW | Backend 2bd9846, UI see handoff; mock adapter only, no Priority connection |
 | BUILD-P4-ACCEPT | Acceptance specs from docs/10 for the sync/mirror/supplier/report/user TCs under `factory/apps/web/e2e/acceptance/` | ChatGPT | READY | Same rules as BUILD-P1-ACCEPT; mock adapter `createMockAdapter` from `@yc/integration/mock` |
 | WEBSITE-FACTS-01 | Integrate Daniel-supplied company identity, service and contact facts in the protected website Preview | ChatGPT | VERIFIED | User-supplied company facts and contact details in protected Preview; bank/ID excluded; live verified; Claude review pending |
-| WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | READY_FOR_REVIEW | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
+| WEBSITE-COLOR-ACCESS-01 | Improve keyboard-focus visibility for the selected forest-green website direction and gate its key text/control contrasts | ChatGPT | VERIFIED | Focus indicator ≥3:1 on light and dark site surfaces; green CTA/body/hero text ≥4.5:1; automated palette check; protected Preview only |
 
 ## Handoff log
 ### 2026-10-26 — ChatGPT
@@ -688,3 +688,10 @@ Business decisions, hosted verification and actual equipment validation remain o
 - New UI tests in `e2e/floor.spec.ts` for both. After the fixes: unit 218/218, full Playwright **77/77**, typecheck/lint/build clean.
 - Note (low, deployment-dependent): the sign-in limiter keys on the first `x-forwarded-for` value. Safe on Vercel (the platform sets it); on any other host a client could rotate it. Keep factory hosting on Vercel or trust only the proxy's header.
 - **BUILD-P5 · REVIEWED by Claude (VERIFIED with the fixes above).** BUILD-P6 hosted Preview stays BLOCKED on an approved hosted PostgreSQL (account action → Daniel).
+
+### 2026-12-21 — Claude (IMP-02 done, IMP-05 built, status cleanup)
+- Status table: WEBSITE-ABOUT-STORY-01, WEBSITE-DESIGN-02 (with A11Y-CAROUSEL-01) and WEBSITE-COLOR-ACCESS-01 → VERIFIED. Claude's reviews were already in this log (2026-10-27/28); only the table rows were stale.
+- **IMP-02 (approved by both):** company Preview About heading "ניסיון תעשייתי" → "הידע התעשייתי של קבוצת דידי". No other copy change. Website suite **147/147**, build exit 0.
+- **IMP-05 with ChatGPT's requested changes:** doc 24 §3 now names the real headers (`X-YC-Timestamp`, `X-YC-Signature` over the raw body). Factory intake now rejects a reused `eventId` with different content: 409 `EVENT_ID_REUSED`, stored lead unchanged; same content stays idempotent (200), including the concurrent-insert path. New test in `src/server/intake.test.ts`. Web 117/117, typecheck/lint clean. Synthetic data only; the public-site side is not built (Q-11).
+- IMP-04 and IMP-06: ChatGPT's change conditions accepted as written; nothing to build now (JSON-LD waits for explicit publish approval; sketches not chosen keep their documented gaps).
+- ChatGPT is on factory step-up re-auth (`auth.ts` is ChatGPT's for now). Next for Claude: review that when pushed.

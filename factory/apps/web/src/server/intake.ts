@@ -5,7 +5,7 @@ import { matchLead, normalizeBusinessId, normalizeEmail, normalizePhone, type Ma
 import { Prisma } from "@yc/db";
 import { audit } from "./audit";
 import { db } from "./db";
-import { badRequest, tooMany, unauthorized } from "./errors";
+import { badRequest, conflict, tooMany, unauthorized } from "./errors";
 import { hitRateLimit } from "./ratelimit";
 import { getSetting } from "./settings";
 
@@ -54,10 +54,24 @@ export async function handleIntake(rawBody: string, headers: Headers) {
 
 const OPEN = { status: { notIn: ["QUALIFIED", "DISQUALIFIED", "MERGED"] } };
 
+type StoredLead = { id: string; contactName: string; companyName: string | null; message: string | null; businessIdRaw: string | null; phoneNormalized: string | null; emailNormalized: string | null };
+
+/**
+ * IMP-05 (doc 24 §3): a replayed (source, eventId) is idempotent only when it carries the same content.
+ * Reusing the id with different content is rejected so a sender bug can never silently drop an enquiry.
+ */
+function replayOf(lead: StoredLead, p: IntakePayload) {
+  const same = lead.contactName === p.contactName && (lead.companyName ?? undefined) === p.companyName
+    && (lead.message ?? undefined) === p.message && (lead.businessIdRaw ?? undefined) === (normalizeBusinessId(p.businessId).raw ?? undefined)
+    && lead.phoneNormalized === normalizePhone(p.phone) && lead.emailNormalized === normalizeEmail(p.email);
+  if (!same) throw conflict("EVENT_ID_REUSED");
+  return { leadId: lead.id, created: false };
+}
+
 /** Creates exactly one lead per (source, eventId) and records A-01 duplicate suspicions. */
 export async function ingestLead(p: IntakePayload): Promise<{ leadId: string; created: boolean }> {
   const existing = await db.lead.findUnique({ where: { source_sourceEventId: { source: p.source, sourceEventId: p.eventId } } });
-  if (existing) return { leadId: existing.id, created: false };
+  if (existing) return replayOf(existing, p);
 
   const bid = normalizeBusinessId(p.businessId);
   const phone = normalizePhone(p.phone);
@@ -106,7 +120,7 @@ export async function ingestLead(p: IntakePayload): Promise<{ leadId: string; cr
     // TC-DUP-11: a concurrent identical event lost the race on UNIQUE(source, source_event_id).
     if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") {
       const lead = await db.lead.findUniqueOrThrow({ where: { source_sourceEventId: { source: p.source, sourceEventId: p.eventId } } });
-      return { leadId: lead.id, created: false };
+      return replayOf(lead, p);
     }
     throw e;
   }

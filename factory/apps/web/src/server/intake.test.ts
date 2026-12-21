@@ -93,6 +93,20 @@ describe("POST /api/intake (AC1.6, A-01)", () => {
     expect(results.filter((r) => r.status === 201)).toHaveLength(1);
   });
 
+  it("IMP-05: the same event id is idempotent only for the same content; a different body → 409", async () => {
+    const first = await POST(req({ eventId: "ev-reuse", phone: "050-1234567", message: "צביעת פרופילים (דמו)" }));
+    expect(first.status).toBe(201);
+    const { leadId } = await first.json();
+    const again = await POST(req({ eventId: "ev-reuse", phone: "050-1234567", message: "צביעת פרופילים (דמו)" }));
+    expect(again.status).toBe(200);
+    expect((await again.json()).leadId).toBe(leadId);
+    const changed = await POST(req({ eventId: "ev-reuse", phone: "050-1234567", message: "תוכן אחר (דמו)" }));
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toEqual({ error: "EVENT_ID_REUSED" });
+    expect(await db.lead.count()).toBe(1);
+    expect((await db.lead.findUniqueOrThrow({ where: { id: leadId } })).message).toBe("צביעת פרופילים (דמו)");
+  });
+
   it("writes an audit row per created lead", async () => {
     await POST(req({}));
     expect(await db.auditEvent.count({ where: { entity: "leads", action: "intake" } })).toBe(1);
