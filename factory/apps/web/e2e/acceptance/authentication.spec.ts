@@ -123,7 +123,10 @@ async function login(app: App, email: string, supplied = password) {
 async function resetToken(app: App, userId: string, email: string) {
   await app.auth.api.requestPasswordReset({ body: { email, redirectTo: "/reset" } });
   const note = await app.db.notification.findFirstOrThrow({ where: { userId, channel: "outbox" }, orderBy: { dueAt: "desc" } });
-  return new URL(note.body).pathname.split("/").pop()!;
+  const { openOutbox } = await import("../../src/server/outbox");
+  expect(note.body.startsWith("enc:v1:")).toBe(true);
+  const link = new URL(await openOutbox(note.body));
+  return new URLSearchParams(link.hash.slice(1)).get("token") ?? link.pathname.split("/").pop()!;
 }
 
 test("TC-AUTH-01 · public sign-up is rejected", async ({ authApp: app }) => {
@@ -181,7 +184,10 @@ test("TC-AUTH-04 · reset responses and average timing do not reveal account exi
 test("TC-AUTH-05 · expired and used reset tokens are rejected", async ({ authApp: app }) => {
   const sales = await user(app, "sales");
   const expired = await resetToken(app, sales.id, sales.email);
-  await app.db.verification.updateMany({ where: { identifier: "reset-password:" + expired }, data: { expiresAt: new Date(0) } });
+  const rows = await app.db.verification.findMany({ where: { value: sales.id } });
+  expect(rows).toHaveLength(1);
+  expect(rows[0]!.identifier.includes(expired)).toBe(false);
+  await app.db.verification.update({ where: { id: rows[0]!.id }, data: { expiresAt: new Date(0) } });
   await expect(app.auth.api.resetPassword({ body: { token: expired, newPassword: password + "a" } })).rejects.toThrow();
   const fresh = await resetToken(app, sales.id, sales.email);
   await app.auth.api.resetPassword({ body: { token: fresh, newPassword: password + "b" } });
@@ -307,4 +313,60 @@ test("TC-AUTH-07 · password failures during MFA enrolment also audit and alert 
   await expect(startEnrolment(manager.email, password)).rejects.toMatchObject({ status: 429 });
   expect(await app.db.auditEvent.count({ where: { action: "account_locked", entityId: manager.email } })).toBe(1);
   expect(await app.db.notification.count({ where: { userId: manager.id, eventId: { startsWith: "lock:" + manager.email } } })).toBe(1);
+});
+
+// LOCAL-02: these checks complement the browser journey in e2e/password-reset.spec.ts.
+test("LOCAL-02 · reset token is hashed, expires after 30 minutes, and is consumed once", async ({ authApp: app }) => {
+  const sales = await user(app, "sales");
+  const token = await resetToken(app, sales.id, sales.email);
+  const row = await app.db.verification.findFirstOrThrow({ where: { value: sales.id } });
+  const note = await app.db.notification.findFirstOrThrow({ where: { userId: sales.id, channel: "outbox" } });
+  expect(row.identifier.includes(token)).toBe(false);
+  expect(note.body.includes(token)).toBe(false);
+  const lifetime = row.expiresAt.getTime() - row.createdAt.getTime();
+  expect(lifetime).toBeGreaterThanOrEqual(29 * 60 * 1000);
+  expect(lifetime).toBeLessThanOrEqual(30 * 60 * 1000 + 1000);
+  const results = await Promise.allSettled([
+    app.auth.api.resetPassword({ body: { token, newPassword: password + "one" } }),
+    app.auth.api.resetPassword({ body: { token, newPassword: password + "two" } }),
+  ]);
+  expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+  expect(results.filter((r) => r.status === "rejected")).toHaveLength(1);
+});
+
+test("LOCAL-02 · address limit silently queues at most three messages per hour", async ({ authApp: app }) => {
+  const sales = await user(app, "sales");
+  const request = (email: string) => app.auth.api.requestPasswordReset({ body: { email, redirectTo: "/reset-password" }, asResponse: true });
+  const unknown = await request("unknown@example.invalid");
+  const expected = { status: unknown.status, body: await unknown.json() };
+  expect(expected.status).toBe(200);
+  for (let i = 0; i < 6; i++) {
+    const response = await request(sales.email);
+    expect({ status: response.status, body: await response.json() }).toEqual(expected);
+  }
+  expect(await app.db.notification.count({ where: { userId: sales.id, channel: "outbox" } })).toBe(3);
+  expect(await app.db.notification.count({ where: { channel: "outbox" } })).toBe(3);
+});
+
+test("LOCAL-02 · HTTP reset requests are limited per IP", async ({ request }) => {
+  const send = (ip: string) => request.post("/api/auth/request-password-reset", {
+    headers: { origin: "http://localhost:3210", "x-forwarded-for": ip },
+    data: { email: "missing@example.invalid", redirectTo: "/reset-password" },
+  });
+  for (let i = 0; i < 5; i++) expect((await send("198.51.100.42")).status()).toBe(200);
+  expect((await send("198.51.100.42")).status()).toBe(429);
+  expect((await send("198.51.100.43")).status()).toBe(200);
+});
+
+test("LOCAL-02 · reset links keep tokens out of HTTP URLs", async ({ authApp: app }) => {
+  const sales = await user(app, "sales");
+  await app.auth.api.requestPasswordReset({ body: { email: sales.email, redirectTo: "/reset-password" } });
+  const note = await app.db.notification.findFirstOrThrow({ where: { userId: sales.id, channel: "outbox" } });
+  const { openOutbox } = await import("../../src/server/outbox");
+  const link = new URL(await openOutbox(note.body));
+  const token = new URLSearchParams(link.hash.slice(1)).get("token") ?? link.pathname.split("/").pop()!;
+  expect(Boolean(token)).toBe(true);
+  // Paths and query strings are visible to HTTP servers and request logs.
+  expect(link.pathname.includes(token)).toBe(false);
+  expect(link.search.includes(token)).toBe(false);
 });
