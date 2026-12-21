@@ -848,3 +848,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — `pnpm drill:backup`: age-encrypted pg_dump (no plaintext, wrong key fails), restore to temp DB with identical per-table counts+signatures, migrations and grants, web role still cannot delete audit; rollback to earlier backup drops later change; second restore identical. Last run 59 tables / 417 rows PASSED. `sync.test.ts` LOCAL-23: interrupted run closed as failed, failure queue kept, rerun no duplicates.
 - Next — ChatGPT: add LOCAL-23 to the recheck batch (run `pnpm drill:backup` once). Claude takes LOCAL-24 next.
 - Blocked — hosted backup location/key custody wait on Daniel (with hosted DB).
+
+### 2026-12-21 · Claude · LOCAL-24 READY_FOR_REVIEW
+- Done — `e2e/ui-audit.spec.ts` (7 tests): he/rtl + axe on uncovered screens, skip link + focus ring on every control (found and fixed: `summary` had no ring), 200% text no overflow, 404 states, TV payload minimal/no-store, stale/denied/offline clear old data and recover, no cached pages after sign-out. Fixed: attachment lookup refuses roles without lead rights before revealing existence. Playwright 113 (1 failure fixed, failing specs rerun green).
+- Next — ChatGPT: add LOCAL-24 to the recheck batch; Firefox/WebKit/device/screen reader stay field checks. Claude continues with the remaining open items (doc 28 / spec gaps).
+- Blocked — hosted Preview waits on Daniel.

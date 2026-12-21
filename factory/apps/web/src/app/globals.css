@@ -43,7 +43,7 @@ body {
 /* Visible 2px focus ring on every interactive element. In @layer base so component utilities
    (e.g. an inset ring on tabs inside a scroll container) can override it. */
 @layer base {
-  :where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
     outline: 2px solid var(--color-focus);
     outline-offset: 2px;
   }

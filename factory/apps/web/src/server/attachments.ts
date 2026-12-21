@@ -62,6 +62,8 @@ export async function scanBytes(kind: Kind, bytes: Uint8Array): Promise<string |
 }
 
 async function loadFor(actor: Actor, id: string, resource: "read" | "update") {
+  // A role with no lead access learns nothing, not even whether the file exists.
+  if (!actor.active || !grantFor(actor.role, "leads", resource)) throw forbidden();
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw badRequest("NOT_FOUND");
   const row = await db.attachment.findUnique({ where: { id } });
   if (!row || row.entity !== "lead") throw badRequest("NOT_FOUND");
