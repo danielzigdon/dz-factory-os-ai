@@ -19,6 +19,8 @@ case "${1:-start}" in
       psql -h localhost -p "$PORT" -U postgres -c "CREATE ROLE yc LOGIN PASSWORD 'yc' CREATEDB" >/dev/null
     psql -h localhost -p "$PORT" -U postgres -tc "SELECT 1 FROM pg_database WHERE datname='yc'" | grep -q 1 || \
       psql -h localhost -p "$PORT" -U postgres -c "CREATE DATABASE yc OWNER yc" >/dev/null
+    # LOCAL-06: group roles yc_web / yc_integration and their local synthetic login users.
+    psql -h localhost -p "$PORT" -U postgres -q -f "$(dirname "$0")/../packages/db/sql/roles-cluster.sql" >/dev/null
     echo "postgres ready on $PORT" ;;
   stop) $AS "$BIN/pg_ctl" -D "$DIR" stop ;;
 esac

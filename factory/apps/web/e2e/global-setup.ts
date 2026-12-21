@@ -2,6 +2,7 @@ import { execSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { assertDisposableDb } from "./db-guard";
+import { applyGrants } from "./grants";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -15,5 +16,6 @@ export default function setup() {
   const db = path.resolve(here, "../../../packages/db");
   const env = { ...process.env, DATABASE_URL: url };
   execSync("npx prisma migrate deploy", { cwd: db, env, stdio: "pipe" });
+  applyGrants(url);
   execSync(`npx tsx ${path.resolve(here, "seed.ts")}`, { cwd: db, env, stdio: "inherit" });
 }

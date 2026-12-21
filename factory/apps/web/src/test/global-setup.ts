@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import path from "node:path";
 import { assertDisposableDb } from "../../e2e/db-guard";
+import { applyGrants } from "../../e2e/grants";
 
 const URL = process.env.TEST_DATABASE_URL ?? "postgresql://yc:yc@localhost:5433/yc_test";
 
@@ -15,4 +16,5 @@ export default function setup() {
     env: { ...process.env, DATABASE_URL: URL },
     stdio: "pipe",
   });
+  applyGrants(URL);
 }

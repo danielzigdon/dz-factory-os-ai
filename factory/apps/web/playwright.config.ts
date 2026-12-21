@@ -20,7 +20,8 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 60_000,
     env: {
-      DATABASE_URL: DB,
+      // LOCAL-06: the app runs as the least-privilege web role; seeding (global setup) uses the schema owner.
+      DATABASE_URL: DB.replace(/\/\/[^@]+@/, "//yc_web_local:yc_web_local@"),
       BETTER_AUTH_URL: `http://localhost:${PORT}`,
       BETTER_AUTH_SECRET: "e2e-only-synthetic-secret-not-for-use-anywhere-0123456789",
       INTAKE_HMAC_SECRET: "e2e-only-intake-secret",
