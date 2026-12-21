@@ -3,11 +3,11 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { grantFor, allowed } from "@yc/domain";
 import { requireActor } from "@/lib/session";
-import { CLOSED_STATES, floorUnitDetails, type FloorAction } from "@/server/floor";
+import { CHECK_TYPES, CLOSED_STATES, floorUnitDetails, type FloorAction } from "@/server/floor";
 import { HttpError } from "@/server/errors";
 import { labelQrPath } from "@/lib/label-qr";
 import { Card, Pill, input } from "@/components/ui";
-import { carrierAction, floorAction, photoAction } from "../../../floor-actions";
+import { carrierAction, floorAction, inspectAction, photoAction } from "../../../floor-actions";
 import { MutationForm, PrintLabel } from "../../../floor-form";
 
 const LABELS: Record<FloorAction, string> = { move: "דיווח מעבר", split: "פיצול יחידה", hold: "העברה להסגר", release: "שחרור איכות", rework: "פתיחת מחזור תיקון", ship: "דיווח שילוח", reconfirm: "אימות גרסת מקור" };
@@ -84,9 +84,31 @@ export default async function UnitPage({ params, searchParams }: { params: Promi
         {action === "split" && multi && <fieldset className="space-y-1"><legend className="text-sm">כמה מכל שורה עוברות ליחידה הראשונה</legend>
           {u.sources.map((s) => <label key={s.lineNo} className="block text-sm">שורה {s.lineNo} (עד {s.quantity})<input className={input} name={`src-${s.lineNo}`} type="number" min="0" max={s.quantity} defaultValue="0" /></label>)}
         </fieldset>}
+        {action === "ship" && <label className="block text-sm">כמות לשילוח (ריק = הכול)<input className={input} name="quantity" type="number" min="1" max={u.quantity} /></label>}
         {["hold", "release", "rework", "reconfirm"].includes(action) && <label className="block text-sm">סיבה<input className={input} name="reason" minLength={3} maxLength={300} required /></label>}
       </MutationForm>
     </Card>)}
+    {active && !routeChanged && u.sourceVersion === u.document.version && grantFor(actor.role, "quality", "update") && ["PENDING", "QUARANTINE"].includes(u.state) && <Card className="space-y-2">
+      <h2 className="font-semibold">רישום בדיקת איכות</h2>
+      <p className="text-sm text-text-secondary">סוגי הבדיקה והנוהל סינתטיים עד שיתקבל נוהל מאושר. התוצאה נקבעת בידי הבודק.</p>
+      <MutationForm action={inspectAction} initialId={randomUUID()} label="אישור רישום בדיקה">
+        <input type="hidden" name="unitId" value={u.id} /><input type="hidden" name="revision" value={u.revision} />
+        <label className="block text-sm">סוג בדיקה<select name="checkType" className={input} required defaultValue="">
+          <option value="" disabled>בחירה</option>{Object.entries(CHECK_TYPES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>
+        <label className="block text-sm">גרסת נוהל<input name="procedureRef" className={input} required dir="ltr" placeholder="QP-DEMO-1" /></label>
+        <label className="block text-sm">גודל דגימה<input name="sampleSize" type="number" min="1" max={u.quantity} className={input} required /></label>
+        <label className="block text-sm">עובי שנמדד במיקרון (לא חובה)<input name="microns" type="number" min="1" max="5000" className={input} /></label>
+        <label className="block text-sm">מה נצפה<input name="observation" className={input} minLength={3} maxLength={300} required /></label>
+        <div className="grid gap-2 sm:grid-cols-3">
+          <label className="block text-sm">משוחררות<input name="passed" type="number" min="0" max={u.quantity} defaultValue="0" className={input} required /></label>
+          <label className="block text-sm">להסגר<input name="quarantined" type="number" min="0" max={u.quantity} defaultValue="0" className={input} required /></label>
+          <label className="block text-sm">ממתינות לבדיקה<input name="pending" type="number" min="0" max={u.quantity} defaultValue="0" className={input} required /></label>
+        </div>
+      </MutationForm>
+    </Card>}
+    {u.inspections.length > 0 && <Card><h2 className="font-semibold">בדיקות איכות</h2>
+      <ul className="text-sm">{u.inspections.map((r) => <li key={r.id}>{CHECK_TYPES[r.checkType as keyof typeof CHECK_TYPES] ?? r.checkType} · נוהל {r.procedureRef} · דגימה {r.sampleSize}{r.measuredMicrons ? ` · ${r.measuredMicrons} מיקרון` : ""} · {r.observation} · שוחררו {r.passed}, הסגר {r.quarantined}, ממתינות {r.pending} · {r.createdAt.toLocaleString("he-IL", { timeZone: "Asia/Jerusalem" })}</li>)}</ul>
+    </Card>}
     {active && grantFor(actor.role, "production", "update") === "all" && <Card>
       <h2 className="mb-2 font-semibold">שיוך נשא</h2>
       <MutationForm action={carrierAction} initialId={randomUUID()} label="אישור שיוך">

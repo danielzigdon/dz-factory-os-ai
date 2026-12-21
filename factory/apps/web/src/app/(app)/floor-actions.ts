@@ -43,6 +43,13 @@ function sourceBreakdown(f: FormData) {
   if (!parts.length) return {};
   return { sourceQuantities: parts, quantity: parts.reduce((n, p) => n + p.quantity, 0) };
 }
+export async function inspectAction(_: MutationResult, f: FormData) {
+  const a = await requireActor();
+  return run(() => floor.inspectUnit(a, { requestId: str(f, "requestId"), unitId: str(f, "unitId"), revision: num(f, "revision"),
+    checkType: str(f, "checkType"), procedureRef: str(f, "procedureRef"), sampleSize: num(f, "sampleSize"),
+    measuredMicrons: str(f, "microns") ? num(f, "microns") : null, observation: str(f, "observation"),
+    passed: num(f, "passed"), quarantined: num(f, "quarantined"), pending: num(f, "pending") }));
+}
 export async function mergeAction(_: MutationResult, f: FormData) {
   const a = await requireActor();
   const units = f.getAll("unit").map(String).map((v) => { const [id, rev] = v.split(":"); return { id: id ?? "", revision: Number(rev) }; });

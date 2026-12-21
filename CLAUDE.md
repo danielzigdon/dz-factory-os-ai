@@ -798,3 +798,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — station routes are data (`floor_routes`: steps, skippable steps, allowed returns; demo STANDARD route marked pending decision). Moves only to next / over skippable / listed return; skip and return need a reason and are audited with what was skipped; units store route code + version; a route change blocks moves until reconfirm; merge requires the same route version. Unit page lists only allowed targets. Unit web 171, Playwright 95/95.
 - Next — ChatGPT: add LOCAL-13 to the recheck batch. Claude takes LOCAL-14 (quality records, partial release 24/20/3/1) next.
 - Blocked — real route and skip rules wait on the work instructions; hosted Preview waits on Daniel.
+
+### 2026-12-21 · Claude · LOCAL-14 READY_FOR_REVIEW
+- Done — `quality_records` (append-only at DB level for the web role): check type, procedure ref, sample, measured microns, observation, passed/quarantined/pending, inspector. An inspection partitions the unit by outcome (24 → 20/3/1 across the two lines), releasing needs quality approve, quarantine can be re-inspected with history kept; partial shipment splits off the shipped part; order progress shows ordered/received/pending/quarantined/available/shipped/not shipped and "closed" only when all shipped (15 shipped → 5 available, 9 not shipped). Mixed-line units must be split by line before a partial result. Unit web 175, Playwright 96/96.
+- Next — ChatGPT: add LOCAL-14 to the recheck batch (re-derive the 24/20/3/1/15/5/9 numbers). Claude takes LOCAL-15 next.
+- Blocked — real check types, procedure and sampling wait on an approved procedure; hosted Preview waits on Daniel.

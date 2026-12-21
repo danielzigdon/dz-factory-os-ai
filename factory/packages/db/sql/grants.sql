@@ -23,8 +23,9 @@ GRANT INSERT, UPDATE ON customers, orders, order_lines, work_orders, shipments, 
   quotes, quote_versions, sync_runs, sync_errors TO yc_integration;
 GRANT DELETE ON order_lines TO yc_integration;
 
--- Audit is append-only for both roles.
+-- Audit and quality records are append-only (doc 26 §4: an exception does not vanish by editing the record).
 REVOKE UPDATE, DELETE, TRUNCATE ON audit_events FROM yc_web;
+REVOKE UPDATE, DELETE, TRUNCATE ON quality_records FROM yc_web;
 GRANT INSERT ON audit_events TO yc_integration;
 
 -- Migration history: read-only.

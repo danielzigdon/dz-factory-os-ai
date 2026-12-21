@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { db } from "./db";
 import { resetDb } from "@/test/helpers";
-import { applyFloorAction, assignCarrier, floorUnitDetails, loadFloorExercise, mergeUnits, receiveUnit, resolveFloor, type FloorAction } from "./floor";
+import { applyFloorAction, assignCarrier, documentProgress, floorUnitDetails, inspectUnit, loadFloorExercise, mergeUnits, receiveUnit, resolveFloor, type FloorAction } from "./floor";
 import { readFloorPhoto, saveFloorPhoto } from "./floor-photos";
 import { readBoard } from "./board";
 import { labelQrPath } from "@/lib/label-qr";
@@ -274,5 +274,62 @@ describe("LOCAL-13 configurable station routes", () => {
     const b = await receive(d);
     await expect(mergeUnits(lead, { requestId: randomUUID(), units: [{ id: a, revision: 1 }, { id: b, revision: 1 }], label: "FU-AB" }))
       .rejects.toMatchObject({ code: "MERGE_DIFFERENT_ROUTE" });
+  });
+});
+
+describe("LOCAL-14 quality records, partial release and partial shipment", () => {
+  const warehouse = actor("warehouse");
+  const inspect = (unitId: string, counts: { passed: number; quarantined: number; pending: number }, revision = 1, who = quality) =>
+    inspectUnit(who, { requestId: randomUUID(), unitId, revision, checkType: "thickness", procedureRef: "QP-DEMO-1", sampleSize: 5,
+      measuredMicrons: 80, observation: "נמדד בדגימה (דמו)", ...counts });
+
+  it("24 pieces: 20 released, 3 quarantined, 1 pending; ship 15 → 5 available, 9 not shipped, not closed", async () => {
+    const d = await setup(), a = await receive(d, 1, 10, "FU-A"), b = await receive(d);
+    await inspect(a, { passed: 10, quarantined: 0, pending: 0 });
+    expect(await db.floorUnit.findUniqueOrThrow({ where: { id: a } })).toMatchObject({ state: "RELEASED", quantity: 10 });
+    const r = await inspect(b, { passed: 10, quarantined: 3, pending: 1 });
+    expect(r.children).toHaveLength(3);
+    const kids = await db.floorUnit.findMany({ where: { parentId: b }, orderBy: { quantity: "desc" } });
+    expect(kids.map((k) => [k.quantity, k.state])).toEqual([[10, "RELEASED"], [3, "QUARANTINE"], [1, "PENDING"]]);
+    expect(await documentProgress(lead, d)).toMatchObject({ ordered: 24, received: 24, available: 20, quarantined: 3, pending: 1, shipped: 0 });
+
+    await applyFloorAction(warehouse, { requestId: randomUUID(), unitId: a, revision: 2, action: "ship" });
+    const s = await applyFloorAction(warehouse, { requestId: randomUUID(), unitId: kids[0]!.id, revision: 1, action: "ship", quantity: 5 });
+    expect(s.children).toHaveLength(2);
+    expect(await documentProgress(lead, d)).toEqual({ ordered: 24, received: 24, pending: 1, quarantined: 3, available: 5, shipped: 15, notShipped: 9, closed: false });
+    // Nothing was invented on the ERP side: the mirror is untouched by floor tracking.
+    expect(await db.shipment.count()).toBe(0);
+  });
+
+  it("the record keeps what was observed and measured; it cannot be edited and the counts must add up", async () => {
+    const d = await setup(), b = await receive(d);
+    await expect(inspect(b, { passed: 10, quarantined: 3, pending: 0 })).rejects.toMatchObject({ code: "QUALITY_COUNTS_MISMATCH" });
+    await expect(inspectUnit(quality, { requestId: randomUUID(), unitId: b, revision: 1, checkType: "guess", procedureRef: "QP-1", sampleSize: 1,
+      observation: "דמו", passed: 14, quarantined: 0, pending: 0 })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await inspect(b, { passed: 0, quarantined: 14, pending: 0 });
+    const rec = await db.qualityRecord.findFirstOrThrow({ where: { unitId: b } });
+    expect(rec).toMatchObject({ checkType: "thickness", procedureRef: "QP-DEMO-1", sampleSize: 5, measuredMicrons: 80, quarantined: 14 });
+    // A quarantined unit can be re-inspected; the first record stays.
+    await inspect(b, { passed: 12, quarantined: 2, pending: 0 }, 2);
+    expect(await db.qualityRecord.count({ where: { unitId: b } })).toBe(2);
+  });
+
+  it("only quality may record and release; production and warehouse may not", async () => {
+    const d = await setup(), b = await receive(d);
+    await expect(inspect(b, { passed: 14, quarantined: 0, pending: 0 }, 1, lead)).rejects.toThrow();
+    await expect(inspect(b, { passed: 14, quarantined: 0, pending: 0 }, 1, warehouse)).rejects.toThrow();
+    await expect(applyFloorAction(warehouse, { requestId: randomUUID(), unitId: b, revision: 1, action: "ship", quantity: 5 }))
+      .rejects.toMatchObject({ code: "QUALITY_RELEASE_REQUIRED" });
+    expect(await db.qualityRecord.count()).toBe(0);
+  });
+
+  it("a replayed inspection returns the same result and records once", async () => {
+    const d = await setup(), b = await receive(d);
+    const req = { requestId: randomUUID(), unitId: b, revision: 1, checkType: "visual", procedureRef: "QP-DEMO-1", sampleSize: 2,
+      observation: "חזותי (דמו)", passed: 13, quarantined: 1, pending: 0 };
+    const first = await inspectUnit(quality, req);
+    expect(await inspectUnit(quality, req)).toEqual(first);
+    expect(await db.qualityRecord.count()).toBe(1);
+    expect(await db.floorUnit.count({ where: { parentId: b } })).toBe(2);
   });
 });

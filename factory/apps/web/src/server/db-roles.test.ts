@@ -43,6 +43,10 @@ describe("LOCAL-06 database roles", () => {
       await denied(db.$executeRawUnsafe(`UPDATE audit_events SET id = id WHERE false`));
       await denied(db.$executeRawUnsafe(`DELETE FROM audit_events WHERE false`));
     }
+    // LOCAL-14: an inspection record is never edited away; a new inspection adds a record.
+    await denied(web.$executeRawUnsafe(`UPDATE quality_records SET passed = passed WHERE false`));
+    await denied(web.$executeRawUnsafe(`DELETE FROM quality_records WHERE false`));
+    await expect(web.$queryRawUnsafe(`SELECT 1 FROM quality_records WHERE false`)).resolves.toEqual([]);
   });
 
   it("neither role can change the schema or the migration history", async () => {

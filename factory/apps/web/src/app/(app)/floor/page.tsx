@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { notFound } from "next/navigation";
 import { grantFor } from "@yc/domain";
 import { requireActor } from "@/lib/session";
-import { listFloor, resolveFloor, type FloorLine } from "@/server/floor";
+import { documentProgress, listFloor, resolveFloor, type FloorLine } from "@/server/floor";
 import { HttpError } from "@/server/errors";
 import { Card, Pill, input } from "@/components/ui";
 import { loadExerciseAction, mergeAction, receiveUnitAction } from "../floor-actions";
@@ -23,6 +23,7 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
   }
   const showReceive = grantFor(actor.role, "production", "update") === "all";
   const selectedDocs = found?.docs ?? [];
+  const progress = new Map(await Promise.all(docs.map(async (d) => [d.id, await documentProgress(actor, d.id)] as const)));
   const mergeable = can("production", "update") ? units.filter((u) => ["PENDING", "RELEASED"].includes(u.state)) : [];
   return <div className="space-y-4">
     <h1 className="text-2xl font-bold">עמדת סריקה</h1>
@@ -40,6 +41,9 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
       const lines = (d.versions[0]?.lines ?? []) as unknown as FloorLine[];
       return <Card key={d.id} className="space-y-3">
         <h2 className="font-semibold">{d.externalNo} · {d.company} · גרסה {d.version}</h2>
+        {progress.get(d.id) && (() => { const p = progress.get(d.id)!; return <p className="text-sm" aria-label="מצב ההזמנה">
+          הוזמנו {p.ordered} · נקלטו {p.received} · ממתינות {p.pending} · בהסגר {p.quarantined} · זמינות לשילוח {p.available} · נשלחו {p.shipped} · טרם נשלחו {p.notShipped} · {p.closed ? "הושלמה" : "לא הושלמה"}
+        </p>; })()}
         <ul className="space-y-1 text-sm">{lines.map((l) => <li key={l.lineNo}>
           שורה {l.lineNo} · {l.sku} · {l.description} · {l.quantity} {l.physical ? "יחידות" : "שירות"} {l.dimensions && `· ${l.dimensions}`}
         </li>)}</ul>

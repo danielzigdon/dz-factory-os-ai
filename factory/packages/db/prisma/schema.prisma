@@ -750,8 +750,30 @@ model FloorUnit {
   sources       FloorUnitSource[]
   linksOut      FloorUnitLink[] @relation("LinkFrom")
   linksIn       FloorUnitLink[] @relation("LinkTo")
+  inspections   QualityRecord[]
   @@index([documentId, lineNo])
   @@map("floor_units")
+}
+
+// LOCAL-14: one inspection of one unit. What was observed, measured and decided stays separate from the release,
+// which is the state change of the resulting units. Check types and procedure references are synthetic until an
+// approved procedure exists (doc 26 §4: results, frequency and standard only from an approved document).
+model QualityRecord {
+  id               String @id @default(uuid()) @db.Uuid
+  unitId           String @map("unit_id") @db.Uuid
+  actorId          String @map("actor_id") @db.Uuid
+  checkType        String @map("check_type")
+  procedureRef     String @map("procedure_ref")
+  sampleSize       Int @map("sample_size")
+  measuredMicrons  Int? @map("measured_microns")
+  observation      String
+  passed           Int
+  quarantined      Int
+  pending          Int
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+  unit             FloorUnit @relation(fields: [unitId], references: [id])
+  @@index([unitId])
+  @@map("quality_records")
 }
 
 // LOCAL-13: configurable station routes (synthetic demo data, "ממתין להחלטה"). Steps and allowed returns are data, not code.

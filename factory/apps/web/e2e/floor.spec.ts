@@ -18,6 +18,7 @@ async function login(page: Page, email: string) {
 
 test.describe.serial("floor and stock workflow", () => {
   let unitUrl = "";
+  let mixedUrl = "";
   test("scan opens a document and requires an explicit physical line", async ({ page }) => {
     await login(page, "floor@e2e.test");
     await expect(page.getByRole("heading", { name: "עמדת סריקה" })).toBeVisible();
@@ -133,6 +134,8 @@ test.describe.serial("floor and stock workflow", () => {
     await split.getByRole("button", { name: "אישור דיווח" }).click();
     await expect(page.getByText("SPLIT", { exact: true })).toBeVisible();
     await page.getByRole("link", { name: /^FU-.* · 6$/ }).click();
+    await expect(page.getByRole("heading", { level: 1, name: /^יחידה FU-(?!E2E)/ })).toBeVisible();
+    mixedUrl = page.url();
     await expect(page.getByRole("list", { name: "שורות מקור" })).toContainText("שורה 1: 4 יחידות");
     await expect(page.getByRole("list", { name: "שורות מקור" })).toContainText("שורה 2: 2 יחידות");
     // LOCAL-13: the move list comes from the route; a skip needs a reason.
@@ -145,6 +148,36 @@ test.describe.serial("floor and stock workflow", () => {
     await moveForm.getByRole("button", { name: "אישור דיווח" }).click();
     await expect(page.getByText(/תחנה COATING/)).toBeVisible();
     await expect(page.getByText(/מסלול מסלול דמו \(ממתין להחלטה\) גרסה 1/)).toBeVisible();
+  });
+
+  test("LOCAL-14 in the UI: quality records an inspection, warehouse ships, the order shows what is left", async ({ page, browser }) => {
+    await login(page, "quality@e2e.test");
+    await page.goto(mixedUrl);
+    const form = page.locator("section").filter({ has: page.getByRole("heading", { name: "רישום בדיקת איכות" }) });
+    await form.getByLabel("סוג בדיקה").selectOption("thickness");
+    await form.getByLabel("גרסת נוהל").fill("QP-DEMO-1");
+    await form.getByLabel("גודל דגימה").fill("2");
+    await form.getByLabel("עובי שנמדד במיקרון (לא חובה)").fill("75");
+    await form.getByLabel("מה נצפה").fill("מדידה בדגימה (דמו)");
+    await form.getByLabel("משוחררות").fill("3");
+    await form.getByLabel("להסגר").fill("3");
+    await form.getByRole("button", { name: "אישור רישום בדיקה" }).click();
+    await expect(form.getByRole("alert")).toContainText("SPLIT_BY_LINE_FIRST"); // a mixed unit is split by line before a partial result
+    await form.getByLabel("משוחררות").fill("6");
+    await form.getByLabel("להסגר").fill("0");
+    await form.getByRole("button", { name: "אישור רישום בדיקה" }).click();
+    await expect(page.getByText("RELEASED", { exact: true })).toBeVisible();
+    await expect(page.locator("section").filter({ has: page.getByRole("heading", { name: "בדיקות איכות" }) })).toContainText("נוהל QP-DEMO-1 · דגימה 2 · 75 מיקרון");
+
+    const wh = await browser.newPage();
+    await login(wh, "warehouse@e2e.test");
+    await wh.goto(mixedUrl);
+    const ship = wh.locator("section").filter({ has: wh.getByRole("heading", { name: "דיווח שילוח" }) });
+    await ship.getByRole("button", { name: "אישור דיווח" }).click();
+    await expect(wh.getByText("SHIPPED", { exact: true })).toBeVisible();
+    await wh.close();
+    await page.goto("/floor");
+    await expect(page.getByLabel("מצב ההזמנה")).toContainText("נשלחו 6 · טרם נשלחו 18 · לא הושלמה");
   });
 
   test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {

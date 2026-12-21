@@ -261,6 +261,12 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
         state = "PENDING"; coatRound += 1; break;
       case "ship":
         if (u.state !== "RELEASED") throw conflict("QUALITY_RELEASE_REQUIRED");
+        if (c.quantity !== undefined && c.quantity !== u.quantity) {
+          // Partial shipment (doc 26 §11.1.5): the shipped pieces become their own unit; the rest stays released.
+          if (!positive(c.quantity) || c.quantity > u.quantity) throw conflict("QUANTITY_EXCEEDED");
+          children = await createChildren(tx, u, [{ quantity: c.quantity, state: "SHIPPED" }, { quantity: u.quantity - c.quantity, state: "RELEASED" }]);
+          state = "SPLIT"; break;
+        }
         state = "SHIPPED"; break;
       case "split": {
         if (!positive(c.quantity ?? 0) || c.quantity! >= u.quantity) throw conflict("QUANTITY_EXCEEDED");
@@ -398,6 +404,7 @@ export async function floorUnitDetails(actor: Actor, id: string) {
   if (!validId(id)) throw badRequest("NOT_FOUND");
   const u = await db.floorUnit.findUnique({ where: { id }, include: {
     document: true, events: { orderBy: { createdAt: "desc" } }, children: true, sources: { orderBy: { lineNo: "asc" } },
+    inspections: { orderBy: { createdAt: "desc" } },
     linksIn: { include: { from: { select: { id: true, label: true } } } }, linksOut: { include: { to: { select: { id: true, label: true } } } },
     assignments: { orderBy: { startedAt: "desc" } }, photos: { select: { id: true, createdAt: true, assignmentId: true } },
   } });
@@ -407,4 +414,88 @@ export async function floorUnitDetails(actor: Actor, id: string) {
   const routeRow = await db.floorRoute.findUnique({ where: { code: u.routeCode } });
   const route = routeRow ? parseRoute(routeRow) : null;
   return { ...u, sourceLines, route, moves: route && route.version === u.routeVersion ? allowedMoves(route, u.station) : [] };
+}
+
+type LockedUnit = Awaited<ReturnType<typeof getLockedUnit>>;
+/** Split a one-line unit into parts with their own states. Mixed units are split by line first (explicit breakdown). */
+async function createChildren(tx: Tx, u: LockedUnit, parts: { quantity: number; state: string }[]) {
+  if (u.sources.length !== 1) throw conflict("SPLIT_BY_LINE_FIRST");
+  const lineNo = u.sources[0]!.lineNo;
+  const ids: string[] = [];
+  for (const p of parts.filter((x) => x.quantity > 0)) {
+    const child = await tx.floorUnit.create({ data: { label: "FU-" + randomUUID().toUpperCase(), documentId: u.documentId,
+      sourceVersion: u.sourceVersion, lineNo, sku: u.sku, quantity: p.quantity, state: p.state, station: u.station, coatRound: u.coatRound,
+      routeCode: u.routeCode, routeVersion: u.routeVersion, ownerId: u.ownerId, parentId: u.id, sources: { create: { lineNo, quantity: p.quantity } } } });
+    await tx.floorUnitLink.create({ data: { fromId: u.id, toId: child.id, kind: "split" } });
+    ids.push(child.id);
+  }
+  return ids;
+}
+
+export const CHECK_TYPES = { visual: "בדיקה חזותית (דמו)", thickness: "עובי שכבה (דמו)", adhesion: "הידבקות (דמו)" } as const;
+export type QualityInput = {
+  requestId: string; unitId: string; revision: number; checkType: string; procedureRef: string; sampleSize: number;
+  measuredMicrons?: number | null; observation: string; passed: number; quarantined: number; pending: number;
+};
+
+/**
+ * LOCAL-14: record one inspection and partition the unit by its outcome, e.g. 24 → 20 released, 3 quarantined, 1 pending.
+ * The inspector states the result; the system does not judge a measurement against a standard it has not been given.
+ */
+export async function inspectUnit(actor: Actor, q: QualityInput) {
+  checkRequest(q.requestId);
+  authorize(actor, "quality", "update");
+  if (q.passed > 0) authorize(actor, "quality", "approve"); // releasing is an approval, not just an observation
+  const counts = [q.passed, q.quarantined, q.pending];
+  if (!counts.every((n) => Number.isSafeInteger(n) && n >= 0) || !Object.hasOwn(CHECK_TYPES, q.checkType)
+    || !/^[A-Z0-9-]{2,40}$/.test(q.procedureRef.trim().toUpperCase()) || !positive(q.sampleSize)
+    || (q.measuredMicrons != null && !(Number.isSafeInteger(q.measuredMicrons) && q.measuredMicrons >= 1 && q.measuredMicrons <= 5000))) throw badRequest("INVALID_INPUT");
+  const observation = reasonText(q.observation);
+  const payloadHash = hash({ actor: actor.id, ...q, action: "inspect" });
+  return db.$transaction(async (tx) => {
+    await requestLock(tx, q.requestId);
+    const u = await getLockedUnit(tx, q.unitId, actor);
+    const old = await prior(tx, q.requestId, payloadHash, actor);
+    if (old) return old;
+    if (u.revision !== q.revision) throw conflict("STALE_VERSION");
+    if (!["PENDING", "QUARANTINE"].includes(u.state)) throw conflict("INVALID_TRANSITION");
+    const document = await tx.floorDocument.findUniqueOrThrow({ where: { id: u.documentId } });
+    if (u.sourceVersion !== document.version) throw conflict("SOURCE_CHANGED");
+    if (counts.reduce((a, b) => a + b, 0) !== u.quantity) throw badRequest("QUALITY_COUNTS_MISMATCH");
+    if (q.sampleSize > u.quantity) throw badRequest("INVALID_INPUT");
+    const buckets = [{ quantity: q.passed, state: "RELEASED" }, { quantity: q.quarantined, state: "QUARANTINE" }, { quantity: q.pending, state: "PENDING" }];
+    const used = buckets.filter((b) => b.quantity > 0);
+    let children: string[] | undefined, state = used[0]!.state;
+    if (used.length > 1) {
+      if (await tx.powderAllocation.findFirst({ where: { unitId: u.id, OR: [{ reservedGrams: { gt: 0 } }, { issuedGrams: { gt: 0 } }] } })) throw conflict("MATERIAL_ALLOCATION_OPEN");
+      children = await createChildren(tx, u, buckets);
+      state = "SPLIT";
+      await tx.carrierAssignment.updateMany({ where: { unitId: u.id, endedAt: null }, data: { endedAt: new Date() } });
+    }
+    await tx.floorUnit.update({ where: { id: u.id }, data: { state, revision: { increment: 1 } } });
+    const rec = await tx.qualityRecord.create({ data: { unitId: u.id, actorId: actor.id, checkType: q.checkType, procedureRef: q.procedureRef.trim().toUpperCase(),
+      sampleSize: q.sampleSize, measuredMicrons: q.measuredMicrons ?? null, observation, passed: q.passed, quarantined: q.quarantined, pending: q.pending } });
+    const result = { unitId: u.id, recordId: rec.id, ...(children ? { children } : {}) };
+    await tx.floorEvent.create({ data: { requestId: q.requestId, payloadHash, actorId: actor.id, unitId: u.id, action: "inspect", result } });
+    await audit(tx, { actorId: actor.id, entity: "quality_records", entityId: rec.id, action: "inspect",
+      before: { state: u.state, quantity: u.quantity }, after: { state, passed: q.passed, quarantined: q.quarantined, pending: q.pending, children: children ?? [] } });
+    return result;
+  });
+}
+
+/** Operational progress of one document (doc 26 §11.1.5). Not an ERP change; "closed" only when every piece shipped. */
+export async function documentProgress(actor: Actor, documentId: string) {
+  floorRead(actor);
+  if (actor.role === "operator") throw forbidden();
+  if (!validId(documentId)) throw badRequest("NOT_FOUND");
+  const d = await db.floorDocument.findUnique({ where: { id: documentId } });
+  if (!d) throw badRequest("NOT_FOUND");
+  docAllowed(d);
+  const ordered = (await linesAt(db, d.id, d.version)).filter((l) => l.physical).reduce((n, l) => n + l.quantity, 0);
+  const rows = await db.floorUnit.groupBy({ by: ["state"], where: { documentId: d.id, state: { notIn: SUPERSEDED } }, _sum: { quantity: true } });
+  const by = (st: string) => rows.find((r) => r.state === st)?._sum.quantity ?? 0;
+  const received = rows.reduce((n, r) => n + (r._sum.quantity ?? 0), 0);
+  const shipped = by("SHIPPED");
+  return { ordered, received, pending: by("PENDING"), quarantined: by("QUARANTINE"), available: by("RELEASED"), shipped,
+    notShipped: ordered - shipped, closed: ordered > 0 && shipped === ordered };
 }
