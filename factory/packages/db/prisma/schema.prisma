@@ -709,6 +709,7 @@ model FloorDocument {
   version    Int
   versions   FloorDocumentVersion[]
   units      FloorUnit[]
+  countGaps  PartCountGap[]
   @@unique([source, company, kind, direction, externalNo])
   @@map("floor_documents")
 }
@@ -774,6 +775,29 @@ model QualityRecord {
   unit             FloorUnit @relation(fields: [unitId], references: [id])
   @@index([unitId])
   @@map("quality_records")
+}
+
+// LOCAL-15: a physical count of customer parts that differs from the document line. The ERP mirror is never changed;
+// an approved gap only sets how many pieces of that line the floor may receive and report against.
+model PartCountGap {
+  id              String @id @default(uuid()) @db.Uuid
+  documentId      String @map("document_id") @db.Uuid
+  documentVersion Int @map("document_version")
+  lineNo          Int @map("line_no")
+  uom             String
+  expected        Int
+  counted         Int
+  reason          String
+  evidenceRef     String @map("evidence_ref")
+  requestedBy     String @map("requested_by") @db.Uuid
+  status          String @default("PENDING")
+  decidedBy       String? @map("decided_by") @db.Uuid
+  decisionReason  String? @map("decision_reason")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  decidedAt       DateTime? @map("decided_at") @db.Timestamptz
+  document        FloorDocument @relation(fields: [documentId], references: [id])
+  @@index([documentId, lineNo])
+  @@map("part_count_gaps")
 }
 
 // LOCAL-13: configurable station routes (synthetic demo data, "ממתין להחלטה"). Steps and allowed returns are data, not code.

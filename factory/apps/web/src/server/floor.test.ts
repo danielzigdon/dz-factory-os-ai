@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { db } from "./db";
 import { resetDb } from "@/test/helpers";
-import { applyFloorAction, assignCarrier, documentProgress, floorUnitDetails, inspectUnit, loadFloorExercise, mergeUnits, receiveUnit, resolveFloor, type FloorAction } from "./floor";
+import { applyFloorAction, assignCarrier, decideCountGap, documentProgress, floorUnitDetails, inspectUnit, loadFloorExercise, mergeUnits, receiveUnit, reportCountGap, resolveFloor, type FloorAction } from "./floor";
 import { readFloorPhoto, saveFloorPhoto } from "./floor-photos";
 import { readBoard } from "./board";
 import { labelQrPath } from "@/lib/label-qr";
@@ -296,7 +296,7 @@ describe("LOCAL-14 quality records, partial release and partial shipment", () =>
     await applyFloorAction(warehouse, { requestId: randomUUID(), unitId: a, revision: 2, action: "ship" });
     const s = await applyFloorAction(warehouse, { requestId: randomUUID(), unitId: kids[0]!.id, revision: 1, action: "ship", quantity: 5 });
     expect(s.children).toHaveLength(2);
-    expect(await documentProgress(lead, d)).toEqual({ ordered: 24, received: 24, pending: 1, quarantined: 3, available: 5, shipped: 15, notShipped: 9, closed: false });
+    expect(await documentProgress(lead, d)).toEqual({ ordered: 24, received: 24, pending: 1, quarantined: 3, available: 5, shipped: 15, notShipped: 9, closed: false, counted: 24, gaps: [] });
     // Nothing was invented on the ERP side: the mirror is untouched by floor tracking.
     expect(await db.shipment.count()).toBe(0);
   });
@@ -331,5 +331,62 @@ describe("LOCAL-14 quality records, partial release and partial shipment", () =>
     expect(await inspectUnit(quality, req)).toEqual(first);
     expect(await db.qualityRecord.count()).toBe(1);
     expect(await db.floorUnit.count({ where: { parentId: b } })).toBe(2);
+  });
+});
+
+describe("LOCAL-15 customer-part counts and gaps", () => {
+  const report = (documentId: string, lineNo: number, counted: number, who = lead) =>
+    reportCountGap(who, { documentId, version: 1, lineNo, counted, reason: "ספירה פיזית בקליטה (דמו)", evidenceRef: "PHOTO-DEMO-1" });
+
+  it("a short count: 13 of 14 is reported with evidence, a second person approves, and the line closes at 13", async () => {
+    const d = await setup();
+    const { id } = await report(d, 2, 13);
+    await expect(decideCountGap(quality, id, true, "אושר לפי צילום (דמו)")).resolves.toMatchObject({ status: "APPROVED" });
+    await receive(d, 2, 13, "FU-B");
+    await expect(receive(d, 2, 1, "FU-B2")).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
+    const p = await documentProgress(lead, d);
+    expect(p).toMatchObject({ ordered: 24, counted: 23, received: 13 });
+    expect(p.gaps).toEqual([expect.objectContaining({ lineNo: 2, expected: 14, counted: 13, status: "APPROVED", uom: "יח'", evidenceRef: "PHOTO-DEMO-1" })]);
+    expect(await db.order.count()).toBe(0); // the ERP mirror is not touched
+  });
+
+  it("an over count allows receiving more only after approval", async () => {
+    const d = await setup();
+    await receive(d, 1, 10, "FU-A");
+    await expect(receive(d, 1, 1, "FU-A2")).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
+    const { id } = await report(d, 1, 11);
+    await expect(receive(d, 1, 1, "FU-A2")).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" }); // pending is not approved
+    await decideCountGap(quality, id, true, "חלק נוסף נמצא (דמו)");
+    await receive(d, 1, 1, "FU-A2");
+  });
+
+  it("the reporter cannot decide, a pending gap blocks a second report, a rejected one changes nothing", async () => {
+    const d = await setup();
+    const { id } = await report(d, 2, 12);
+    await expect(report(d, 2, 11)).rejects.toMatchObject({ code: "GAP_PENDING" });
+    await expect(decideCountGap(lead, id, true, "ניסיון (דמו)")).rejects.toThrow(); // production lead may not approve
+    await decideCountGap(quality, id, false, "הספירה חוזרת (דמו)");
+    await expect(decideCountGap(quality, id, true, "שוב (דמו)")).rejects.toMatchObject({ code: "NOT_PENDING" });
+    await receive(d, 2, 14, "FU-B");
+    expect((await documentProgress(lead, d)).counted).toBe(24);
+  });
+
+  it("refuses a count equal to the document, a service line, missing evidence, and a stale document version", async () => {
+    const d = await setup();
+    await expect(report(d, 2, 14)).rejects.toMatchObject({ code: "NO_GAP" });
+    await expect(report(d, 3, 0)).rejects.toMatchObject({ code: "PHYSICAL_LINE_REQUIRED" });
+    await expect(reportCountGap(lead, { documentId: d, version: 1, lineNo: 2, counted: 12, reason: "דמו דמו", evidenceRef: "" })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    const { id } = await report(d, 2, 12);
+    const v = await db.floorDocumentVersion.findFirstOrThrow({ where: { documentId: d } });
+    await db.floorDocumentVersion.create({ data: { documentId: d, version: 2, lines: v.lines! } });
+    await db.floorDocument.update({ where: { id: d }, data: { version: 2 } });
+    await expect(decideCountGap(quality, id, true, "מאוחר (דמו)")).rejects.toMatchObject({ code: "SOURCE_CHANGED" });
+  });
+
+  it("approving a count below what is already on the floor is refused", async () => {
+    const d = await setup();
+    await receive(d, 2, 14, "FU-B");
+    const { id } = await report(d, 2, 12);
+    await expect(decideCountGap(quality, id, true, "דמו דמו")).rejects.toMatchObject({ code: "QUANTITY_EXCEEDED" });
   });
 });

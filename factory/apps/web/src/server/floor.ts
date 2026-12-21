@@ -10,10 +10,10 @@ import { badRequest, conflict, forbidden } from "./errors";
 import { allowedMoves, classifyMove, DEMO_ROUTES, parseRoute } from "./floor-routes";
 
 type Tx = Prisma.TransactionClient;
-export type FloorLine = { lineNo: number; sku: string; description: string; quantity: number; physical: boolean; dimensions: string; finish: string; route?: string };
+export type FloorLine = { lineNo: number; sku: string; description: string; quantity: number; physical: boolean; dimensions: string; finish: string; route?: string; uom?: string };
 const LINES: FloorLine[] = [
-  { lineNo: 1, sku: "PART-01", description: "חלק לדוגמה א׳", quantity: 10, physical: true, dimensions: "100×50", finish: "מט", route: "STANDARD" },
-  { lineNo: 2, sku: "PART-01", description: "חלק לדוגמה ב׳", quantity: 14, physical: true, dimensions: "120×50", finish: "מט", route: "STANDARD" },
+  { lineNo: 1, sku: "PART-01", description: "חלק לדוגמה א׳", quantity: 10, physical: true, dimensions: "100×50", finish: "מט", route: "STANDARD", uom: "יח'" },
+  { lineNo: 2, sku: "PART-01", description: "חלק לדוגמה ב׳", quantity: 14, physical: true, dimensions: "120×50", finish: "מט", route: "STANDARD", uom: "יח'" },
   { lineNo: 3, sku: "SERVICE", description: "שירות לדוגמה", quantity: 1, physical: false, dimensions: "", finish: "" },
 ];
 const COMPANY = "DEMO-A";
@@ -62,6 +62,13 @@ async function getLockedUnit(tx: Tx, id: string, actor: Actor) {
 async function countedByLine(tx: Tx, documentId: string) {
   const rows = await tx.floorUnitSource.groupBy({ by: ["lineNo"], where: { unit: { documentId, state: { notIn: SUPERSEDED } } }, _sum: { quantity: true } });
   return new Map(rows.map((r) => [r.lineNo, r._sum.quantity ?? 0]));
+}
+/** LOCAL-15: how many pieces of a line the floor may hold: the document quantity, or the latest approved physical count. */
+async function lineLimits(tx: Pick<Tx, "partCountGap">, d: { id: string; version: number }, lines: FloorLine[]) {
+  const gaps = await tx.partCountGap.findMany({ where: { documentId: d.id, documentVersion: d.version, status: "APPROVED" }, orderBy: { decidedAt: "asc" } });
+  const out = new Map(lines.map((l) => [l.lineNo, l.quantity]));
+  for (const g of gaps) out.set(g.lineNo, g.counted);
+  return out;
 }
 /** Every source line must still exist in the current version as a physical line of the unit's SKU. */
 async function currentSourceLines(tx: Tx, d: { id: string; version: number }, sources: { lineNo: number }[], sku: string) {
@@ -172,7 +179,8 @@ export async function receiveUnit(actor: Actor, input: {
     if (doc.version !== input.version) throw conflict("SOURCE_CHANGED");
     const line = await currentLine(tx, doc, input.lineNo);
     const route = await loadRoute(tx, line.route ?? "STANDARD");
-    if (((await countedByLine(tx, doc.id)).get(line.lineNo) ?? 0) + input.quantity > line.quantity) throw conflict("QUANTITY_EXCEEDED");
+    const limit = (await lineLimits(tx, doc, [line])).get(line.lineNo)!;
+    if (((await countedByLine(tx, doc.id)).get(line.lineNo) ?? 0) + input.quantity > limit) throw conflict("QUANTITY_EXCEEDED");
     if (await tx.floorUnit.findUnique({ where: { label } })) throw conflict("LABEL_EXISTS");
     if (input.ownerId) {
       const owner = await tx.user.findFirst({ where: { id: input.ownerId, active: true, role: { in: ["operator", "production_lead"] } } });
@@ -289,7 +297,8 @@ export async function applyFloorAction(actor: Actor, c: FloorCommand) {
         if (u.sourceVersion === u.document.version && u.routeVersion === route.version) throw conflict("SOURCE_CHANGED");
         if (!route.steps.some((x) => x.station === u.station)) throw conflict("ROUTE_FORBIDDEN"); // the station left the route: needs a decision
         const counted = await countedByLine(tx, u.documentId);
-        if (lines.some((l) => (counted.get(l.lineNo) ?? 0) > l.quantity)) throw conflict("QUANTITY_EXCEEDED");
+        const limits = await lineLimits(tx, u.document, lines);
+        if (lines.some((l) => (counted.get(l.lineNo) ?? 0) > limits.get(l.lineNo)!)) throw conflict("QUANTITY_EXCEEDED");
         break;
       }
     }
@@ -354,6 +363,7 @@ export async function mergeUnits(actor: Actor, input: { requestId: string; units
     const allSources = units.flatMap(({ u }) => u.sources);
     const lines = await currentSourceLines(tx, document, allSources, first.sku);
     if (new Set(lines.map((l) => l.finish)).size > 1) throw conflict("MERGE_DIFFERENT_FINISH");
+    if (new Set(lines.map((l) => l.uom ?? "יח'")).size > 1) throw conflict("MERGE_DIFFERENT_UOM"); // never convert set ↔ piece ↔ kg
     if (await tx.powderAllocation.findFirst({ where: { unitId: { in: ids }, OR: [{ reservedGrams: { gt: 0 } }, { issuedGrams: { gt: 0 } }] } })) throw conflict("MATERIAL_ALLOCATION_OPEN");
     if (await tx.floorUnit.findUnique({ where: { label } })) throw conflict("LABEL_EXISTS");
     const byLine = new Map<number, number>();
@@ -491,11 +501,64 @@ export async function documentProgress(actor: Actor, documentId: string) {
   const d = await db.floorDocument.findUnique({ where: { id: documentId } });
   if (!d) throw badRequest("NOT_FOUND");
   docAllowed(d);
-  const ordered = (await linesAt(db, d.id, d.version)).filter((l) => l.physical).reduce((n, l) => n + l.quantity, 0);
+  const physical = (await linesAt(db, d.id, d.version)).filter((l) => l.physical);
+  const ordered = physical.reduce((n, l) => n + l.quantity, 0);
+  const gaps = await db.partCountGap.findMany({ where: { documentId: d.id, documentVersion: d.version }, orderBy: { createdAt: "asc" } });
+  const limits = await lineLimits(db, d, physical);
   const rows = await db.floorUnit.groupBy({ by: ["state"], where: { documentId: d.id, state: { notIn: SUPERSEDED } }, _sum: { quantity: true } });
   const by = (st: string) => rows.find((r) => r.state === st)?._sum.quantity ?? 0;
   const received = rows.reduce((n, r) => n + (r._sum.quantity ?? 0), 0);
   const shipped = by("SHIPPED");
   return { ordered, received, pending: by("PENDING"), quarantined: by("QUARANTINE"), available: by("RELEASED"), shipped,
-    notShipped: ordered - shipped, closed: ordered > 0 && shipped === ordered };
+    notShipped: ordered - shipped, closed: ordered > 0 && shipped === ordered,
+    // A count gap is shown next to the document figure, never instead of it.
+    counted: [...limits.values()].reduce((n, x) => n + x, 0),
+    gaps: gaps.map((g) => ({ id: g.id, lineNo: g.lineNo, uom: g.uom, expected: g.expected, counted: g.counted, status: g.status, reason: g.reason,
+      evidenceRef: g.evidenceRef, requestedBy: g.requestedBy, decisionReason: g.decisionReason })) };
+}
+
+/** LOCAL-15: report that the physical count of a line differs from the document. Evidence is a reference (photo or form id). */
+export async function reportCountGap(actor: Actor, input: { documentId: string; version: number; lineNo: number; counted: number; reason: string; evidenceRef: string }) {
+  authorize(actor, "production", "update");
+  if (grantFor(actor.role, "production", "update") !== "all") throw forbidden();
+  const evidenceRef = input.evidenceRef.trim().toUpperCase();
+  if (!validId(input.documentId) || !Number.isSafeInteger(input.counted) || input.counted < 0 || input.counted > 1_000_000 || !/^[A-Z0-9-]{3,60}$/.test(evidenceRef)) throw badRequest("INVALID_INPUT");
+  const reason = reasonText(input.reason);
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM floor_documents WHERE id = ${input.documentId}::uuid FOR UPDATE`;
+    const doc = await tx.floorDocument.findUnique({ where: { id: input.documentId } });
+    if (!doc) throw badRequest("NOT_FOUND");
+    docAllowed(doc);
+    if (doc.version !== input.version) throw conflict("SOURCE_CHANGED");
+    const line = await currentLine(tx, doc, input.lineNo);
+    if (input.counted === line.quantity) throw badRequest("NO_GAP");
+    if (await tx.partCountGap.findFirst({ where: { documentId: doc.id, lineNo: line.lineNo, status: "PENDING" } })) throw conflict("GAP_PENDING");
+    const g = await tx.partCountGap.create({ data: { documentId: doc.id, documentVersion: doc.version, lineNo: line.lineNo, uom: line.uom ?? "יח'",
+      expected: line.quantity, counted: input.counted, reason, evidenceRef, requestedBy: actor.id } });
+    await audit(tx, { actorId: actor.id, entity: "part_count_gaps", entityId: g.id, action: "report", after: { lineNo: g.lineNo, expected: g.expected, counted: g.counted, evidenceRef } });
+    return { id: g.id };
+  });
+}
+
+/** A second person decides. Approving never edits the document or the ERP mirror; it sets the local receiving limit. */
+export async function decideCountGap(actor: Actor, id: string, approve: boolean, why: string) {
+  authorize(actor, "quality", "approve");
+  if (!validId(id)) throw badRequest("NOT_FOUND");
+  const decisionReason = reasonText(why);
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM part_count_gaps WHERE id = ${id}::uuid FOR UPDATE`;
+    const g = await tx.partCountGap.findUnique({ where: { id }, include: { document: true } });
+    if (!g) throw badRequest("NOT_FOUND");
+    docAllowed(g.document);
+    if (g.status !== "PENDING") throw conflict("NOT_PENDING");
+    if (g.requestedBy === actor.id) throw forbidden();
+    if (g.document.version !== g.documentVersion) throw conflict("SOURCE_CHANGED");
+    if (approve) {
+      const held = (await countedByLine(tx, g.documentId)).get(g.lineNo) ?? 0;
+      if (held > g.counted) throw conflict("QUANTITY_EXCEEDED"); // more pieces already on the floor than the new count
+    }
+    await tx.partCountGap.update({ where: { id }, data: { status: approve ? "APPROVED" : "REJECTED", decidedBy: actor.id, decisionReason, decidedAt: new Date() } });
+    await audit(tx, { actorId: actor.id, entity: "part_count_gaps", entityId: id, action: approve ? "approve" : "reject", after: { decisionReason } });
+    return { id, status: approve ? "APPROVED" : "REJECTED" };
+  });
 }

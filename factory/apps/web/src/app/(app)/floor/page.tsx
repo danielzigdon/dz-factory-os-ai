@@ -6,7 +6,7 @@ import { requireActor } from "@/lib/session";
 import { documentProgress, listFloor, resolveFloor, type FloorLine } from "@/server/floor";
 import { HttpError } from "@/server/errors";
 import { Card, Pill, input } from "@/components/ui";
-import { loadExerciseAction, mergeAction, receiveUnitAction } from "../floor-actions";
+import { countGapAction, countGapDecisionAction, loadExerciseAction, mergeAction, receiveUnitAction } from "../floor-actions";
 import { MutationForm } from "../floor-form";
 import { Scanner } from "./scanner";
 
@@ -24,6 +24,7 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
   const showReceive = grantFor(actor.role, "production", "update") === "all";
   const selectedDocs = found?.docs ?? [];
   const progress = new Map(await Promise.all(docs.map(async (d) => [d.id, await documentProgress(actor, d.id)] as const)));
+  const canApproveGap = !!grantFor(actor.role, "quality", "approve");
   const mergeable = can("production", "update") ? units.filter((u) => ["PENDING", "RELEASED"].includes(u.state)) : [];
   return <div className="space-y-4">
     <h1 className="text-2xl font-bold">עמדת סריקה</h1>
@@ -44,8 +45,18 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
         {progress.get(d.id) && (() => { const p = progress.get(d.id)!; return <p className="text-sm" aria-label="מצב ההזמנה">
           הוזמנו {p.ordered} · נקלטו {p.received} · ממתינות {p.pending} · בהסגר {p.quarantined} · זמינות לשילוח {p.available} · נשלחו {p.shipped} · טרם נשלחו {p.notShipped} · {p.closed ? "הושלמה" : "לא הושלמה"}
         </p>; })()}
+        {(progress.get(d.id)?.gaps ?? []).length > 0 && <ul aria-label="פערי ספירה" className="space-y-2 text-sm">
+          {progress.get(d.id)!.gaps.map((g) => <li key={g.id} className="rounded-input border border-border p-2">
+            פער ספירה בשורה {g.lineNo}: במסמך {g.expected} {g.uom}, נספרו {g.counted} · ראיה {g.evidenceRef} · {g.reason} · <Pill>{g.status === "PENDING" ? "ממתין לאישור" : g.status === "APPROVED" ? "אושר" : "נדחה"}</Pill>
+            {g.status === "PENDING" && canApproveGap && g.requestedBy !== actor.id && <MutationForm action={countGapDecisionAction} label="שמירת החלטה">
+              <input type="hidden" name="id" value={g.id} />
+              <label className="block text-sm">החלטה<select name="approve" className={input} required defaultValue=""><option value="" disabled>בחירה</option><option value="yes">אישור הספירה</option><option value="no">דחייה</option></select></label>
+              <label className="block text-sm">נימוק<input name="reason" className={input} minLength={3} maxLength={300} required /></label>
+            </MutationForm>}
+          </li>)}
+        </ul>}
         <ul className="space-y-1 text-sm">{lines.map((l) => <li key={l.lineNo}>
-          שורה {l.lineNo} · {l.sku} · {l.description} · {l.quantity} {l.physical ? "יחידות" : "שירות"} {l.dimensions && `· ${l.dimensions}`}
+          שורה {l.lineNo} · {l.sku} · {l.description} · {l.quantity} {l.physical ? (l.uom ?? "יח'") : "שירות"} {l.dimensions && `· ${l.dimensions}`}
         </li>)}</ul>
         {showReceive && <MutationForm action={receiveUnitAction} initialId={randomUUID()} label="אישור קליטת יחידה">
           <input type="hidden" name="documentId" value={d.id} /><input type="hidden" name="version" value={d.version} />
@@ -60,6 +71,16 @@ export default async function FloorPage({ searchParams }: { searchParams: Promis
               {operators.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
             </select></label>
         </MutationForm>}
+        {showReceive && <details className="rounded-input border border-border p-3"><summary className="cursor-pointer text-sm font-semibold">דיווח פער ספירה מול המסמך</summary>
+          <MutationForm action={countGapAction} label="שליחת פער לאישור">
+            <input type="hidden" name="documentId" value={d.id} /><input type="hidden" name="version" value={d.version} />
+            <label className="block text-sm">שורה<select className={input} name="lineNo" required defaultValue=""><option value="" disabled>בחירת שורה</option>
+              {lines.filter((l) => l.physical).map((l) => <option key={l.lineNo} value={l.lineNo}>{l.lineNo} · {l.sku} · {l.quantity} {l.uom ?? "יח'"}</option>)}</select></label>
+            <label className="block text-sm">כמות שנספרה בפועל<input name="counted" type="number" min="0" required className={input} /></label>
+            <label className="block text-sm">סיבה<input name="reason" minLength={3} maxLength={300} required className={input} /></label>
+            <label className="block text-sm">מזהה ראיה (צילום או טופס)<input name="evidenceRef" required dir="ltr" className={input} placeholder="PHOTO-DEMO-1" /></label>
+          </MutationForm>
+        </details>}
       </Card>;
     })}
     <Card className="space-y-2"><h2 className="font-semibold">יחידות במעקב</h2>

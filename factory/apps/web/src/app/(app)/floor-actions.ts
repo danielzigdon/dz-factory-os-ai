@@ -50,6 +50,15 @@ export async function inspectAction(_: MutationResult, f: FormData) {
     measuredMicrons: str(f, "microns") ? num(f, "microns") : null, observation: str(f, "observation"),
     passed: num(f, "passed"), quarantined: num(f, "quarantined"), pending: num(f, "pending") }));
 }
+export async function countGapAction(_: MutationResult, f: FormData) {
+  const a = await requireActor();
+  return run(() => floor.reportCountGap(a, { documentId: str(f, "documentId"), version: num(f, "version"), lineNo: num(f, "lineNo"),
+    counted: num(f, "counted"), reason: str(f, "reason"), evidenceRef: str(f, "evidenceRef") }));
+}
+export async function countGapDecisionAction(_: MutationResult, f: FormData) {
+  const a = await requireActor();
+  return run(() => floor.decideCountGap(a, str(f, "id"), str(f, "approve") === "yes", str(f, "reason")));
+}
 export async function mergeAction(_: MutationResult, f: FormData) {
   const a = await requireActor();
   const units = f.getAll("unit").map(String).map((v) => { const [id, rev] = v.split(":"); return { id: id ?? "", revision: Number(rev) }; });

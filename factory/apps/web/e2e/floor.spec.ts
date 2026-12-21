@@ -180,6 +180,40 @@ test.describe.serial("floor and stock workflow", () => {
     await expect(page.getByLabel("מצב ההזמנה")).toContainText("נשלחו 6 · טרם נשלחו 18 · לא הושלמה");
   });
 
+  test("LOCAL-15 in the UI: an over count is reported with evidence, approved by quality, then received", async ({ page, browser }) => {
+    await login(page, "floor@e2e.test");
+    await page.goto("/floor");
+    await page.getByText("דיווח פער ספירה מול המסמך").click();
+    const gap = page.locator("details").filter({ hasText: "דיווח פער ספירה מול המסמך" });
+    await gap.getByLabel("שורה").selectOption("1");
+    await gap.getByLabel("כמות שנספרה בפועל").fill("11");
+    await gap.getByLabel("סיבה").fill("נמצא חלק נוסף בארגז (דמו)");
+    await gap.getByLabel("מזהה ראיה (צילום או טופס)").fill("PHOTO-E2E-1");
+    await gap.getByRole("button", { name: "שליחת פער לאישור" }).click();
+    await expect(gap.getByRole("status")).toContainText("השרת אישר");
+    await page.reload();
+    await expect(page.getByRole("list", { name: "פערי ספירה" })).toContainText("במסמך 10 יח', נספרו 11 · ראיה PHOTO-E2E-1");
+    await expect(page.getByRole("button", { name: "שמירת החלטה" })).toHaveCount(0); // the reporter cannot decide
+
+    const q = await browser.newPage();
+    await login(q, "quality@e2e.test");
+    await q.goto("/floor");
+    const item = q.getByRole("list", { name: "פערי ספירה" }).getByRole("listitem").first();
+    await item.getByLabel("החלטה").selectOption("yes");
+    await item.getByLabel("נימוק").fill("לפי הצילום (דמו)");
+    await item.getByRole("button", { name: "שמירת החלטה" }).click();
+    await expect(q.getByRole("list", { name: "פערי ספירה" })).toContainText("אושר"); // the form goes away once decided
+    await q.close();
+
+    await page.reload();
+    await expect(page.getByRole("list", { name: "פערי ספירה" })).toContainText("אושר");
+    await page.getByLabel("שורת מקור").selectOption("1");
+    await page.getByLabel("מזהה יחידה פיזית").fill("FU-E2E-A2");
+    await page.getByLabel("כמות בפועל").fill("1");
+    await page.getByRole("button", { name: "אישור קליטת יחידה" }).click();
+    await expect(page.getByRole("link", { name: "פתיחת היחידה" })).toBeVisible();
+  });
+
   test("floor, stock and assistant screens remain usable at supported widths", async ({ page }) => {
     test.setTimeout(180_000);
     await login(page, "floor@e2e.test");
