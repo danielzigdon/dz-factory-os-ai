@@ -3,5 +3,10 @@
   "framework": "nextjs",
   "installCommand": "cd ../.. && pnpm install --frozen-lockfile",
   "buildCommand": "bash ../../scripts/vercel-build.sh",
-  "git": { "deploymentEnabled": { "main": false } }
+  "ignoreCommand": "if [ \"$VERCEL_ENV\" = \"preview\" ]; then exit 1; else exit 0; fi",
+  "git": {
+    "deploymentEnabled": {
+      "main": false
+    }
+  }
 }
