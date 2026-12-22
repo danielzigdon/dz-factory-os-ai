@@ -1,0 +1,22 @@
+import { describe, expect, it } from "vitest";
+import { configuredBaseUrl, webDatabaseUrl } from "./db-url";
+
+const NEON = "postgresql://owner:secret@ep-x-pooler.example.test/neondb?sslmode=require";
+
+describe("Preview database wiring", () => {
+  it("connects as the least-privilege app role only on Preview with the secret", () => {
+    const u = new URL(webDatabaseUrl({ DATABASE_URL: NEON, VERCEL_ENV: "preview", YC_WEB_DB_PASSWORD: "p".repeat(32) } as never)!);
+    expect(u.username).toBe("yc_web_app");
+    expect(u.hostname).toBe("ep-x-pooler.example.test");
+    expect(u.searchParams.get("sslmode")).toBe("require");
+    expect(webDatabaseUrl({ DATABASE_URL: NEON, VERCEL_ENV: "production", YC_WEB_DB_PASSWORD: "x" } as never)).toBe(NEON);
+    expect(webDatabaseUrl({ DATABASE_URL: NEON } as never)).toBe(NEON);
+    expect(webDatabaseUrl({ NEXT_PHASE: "phase-production-build" } as never)).toContain("build-only");
+  });
+
+  it("uses the platform branch URL only on Preview when no origin is configured", () => {
+    expect(configuredBaseUrl({ BETTER_AUTH_URL: "https://set.example.test" } as never)).toBe("https://set.example.test");
+    expect(configuredBaseUrl({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: "b.vercel.app" } as never)).toBe("https://b.vercel.app");
+    expect(configuredBaseUrl({ VERCEL_ENV: "production", VERCEL_BRANCH_URL: "b.vercel.app" } as never)).toBe("");
+  });
+});

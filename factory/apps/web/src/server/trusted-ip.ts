@@ -1,5 +1,6 @@
 import "server-only";
 import { isIP } from "node:net";
+import { configuredBaseUrl } from "./db-url";
 
 /**
  * LOCAL-26: which request header carries the real client address. X-Forwarded-For is client-writable unless a
@@ -22,7 +23,7 @@ export function clientIp(headers: Headers): string | null {
 
 /** Absolute links (invitations, resets) use the configured origin only, never the request's Host header. */
 export function appBaseUrl(): string {
-  const raw = (process.env.BETTER_AUTH_URL ?? "").trim();
+  const raw = configuredBaseUrl(process.env);
   let u: URL;
   try { u = new URL(raw); } catch { throw new Error("BASE_URL_NOT_CONFIGURED"); }
   if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error("BASE_URL_NOT_CONFIGURED");

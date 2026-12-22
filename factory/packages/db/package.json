@@ -10,6 +10,7 @@
     "migrate": "prisma migrate dev",
     "reset": "prisma migrate reset --force",
     "seed": "tsx src/seed.ts",
+    "setup:preview": "tsx src/preview-setup.ts",
     "build": "prisma generate && tsc --noEmit -p .",
     "typecheck": "prisma generate && tsc --noEmit -p .",
     "lint": "eslint src --ignore-pattern src/generated",

@@ -853,3 +853,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done — `e2e/ui-audit.spec.ts` (7 tests): he/rtl + axe on uncovered screens, skip link + focus ring on every control (found and fixed: `summary` had no ring), 200% text no overflow, 404 states, TV payload minimal/no-store, stale/denied/offline clear old data and recover, no cached pages after sign-out. Fixed: attachment lookup refuses roles without lead rights before revealing existence. Playwright 113 (1 failure fixed, failing specs rerun green).
 - Next — ChatGPT: add LOCAL-24 to the recheck batch; Firefox/WebKit/device/screen reader stay field checks. Claude continues with the remaining open items (doc 28 / spec gaps).
 - Blocked — hosted Preview waits on Daniel.
+
+### 2026-12-22 · Claude · PREVIEW-DB-01 READY_FOR_REVIEW
+- Done: Vercel build for factory/apps/web (`apps/web/vercel.json`, `scripts/vercel-build.sh`) refuses Production; on Preview `packages/db/src/preview-setup.ts` runs migrate deploy, roles yc_web/yc_integration + login yc_web_app (secret YC_WEB_DB_PASSWORD), grants.sql and synthetic seed (SEED_DEMO_PASSWORD, never printed). App connects as yc_web_app on Preview; base URL falls back to VERCEL_BRANCH_URL. Simulated twice on a local owner-with-CREATEROLE DB: idempotent, audit DELETE denied. Unit 106/1/9/204.
+- Next: separate Vercel project (root factory/apps/web) linked to Neon store neon-indigo-river, Preview env only, after Daniel's OK. Neon region is iad1: before any real data, new DB in Frankfurt + Vercel functions region, delete old only after verifying the new one.
+- Blocked: Daniel's OK on the new Vercel project.

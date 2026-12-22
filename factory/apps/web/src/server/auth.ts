@@ -1,4 +1,5 @@
 import "server-only";
+import { configuredBaseUrl } from "./db-url";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -19,7 +20,7 @@ const HOUR = 60 * 60;
  * cannot reach HTTP paths, queries or request logs. The reset screen reads it and posts it in the request body.
  */
 function resetLink(token: string) {
-  const base = (process.env.BETTER_AUTH_URL ?? "").replace(/\/$/, "");
+  const base = configuredBaseUrl(process.env).replace(/\/$/, "");
   return `${base}/reset-password#token=${encodeURIComponent(token)}`;
 }
 
@@ -30,7 +31,7 @@ async function idleExpiry() {
 export const auth = betterAuth({
   appName: "Yuval Control",
   secret: process.env.BETTER_AUTH_SECRET,
-  baseURL: process.env.BETTER_AUTH_URL,
+  baseURL: configuredBaseUrl(process.env) || undefined,
   database: prismaAdapter(db, { provider: "postgresql" }),
   advanced: {
     database: { generateId: "uuid" },
