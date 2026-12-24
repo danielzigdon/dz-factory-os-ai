@@ -4,13 +4,19 @@ import { redirect } from "next/navigation";
 import { auth } from "@/server/auth";
 import { previewDemoLogin } from "@/server/db-url";
 
-const DEMO_EMAIL = process.env.PREVIEW_DEMO_EMAIL ?? "manager@demo.test";
+/** The only accounts the quick login may open: synthetic seed users, one per role. */
+const DEMO_ACCOUNTS: Record<string, string> = {
+  manager: "manager@demo.test", sales: "noa@demo.test", production_lead: "floor@demo.test", operator: "operator@demo.test",
+  quality: "quality@demo.test", warehouse: "warehouse@demo.test", finance: "finance@demo.test", user_admin: "admin@demo.test",
+};
 
-/** Preview demo only: signs in as the synthetic manager with the platform's demo password, then opens the app. */
-export async function demoLoginAction() {
+/** Preview demo only: signs in as a synthetic seed user with the platform's demo password, then opens the app. */
+export async function demoLoginAction(role: string = "manager") {
   if (!previewDemoLogin(process.env)) return { ok: false as const };
+  const email = Object.hasOwn(DEMO_ACCOUNTS, role) ? DEMO_ACCOUNTS[role]! : null;
+  if (!email) return { ok: false as const };
   const res = await auth.api.signInEmail({
-    body: { email: DEMO_EMAIL, password: process.env.SEED_DEMO_PASSWORD! },
+    body: { email, password: process.env.SEED_DEMO_PASSWORD! },
     headers: await headers(),
     asResponse: true,
   });
