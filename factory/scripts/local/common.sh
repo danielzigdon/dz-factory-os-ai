@@ -7,7 +7,14 @@ YC_LOGS="$YC_HOME/logs"
 YC_CONFIG="$YC_HOME/config.env"  # secrets, mode 600, never committed
 YC_PG_PORT="${YC_PG_PORT:-5544}"
 YC_WEB_PORT="${YC_WEB_PORT:-3737}"
-YC_BACKUPS="${YC_BACKUPS:-$HOME/Library/Mobile Documents/com~apple~CloudDocs/YuvalControl-backups}"
+# iCloud Drive only when it is really on (the CloudDocs folder exists); otherwise a local folder.
+if [ -z "${YC_BACKUPS:-}" ]; then
+  if [ -d "$HOME/Library/Mobile Documents/com~apple~CloudDocs" ]; then
+    YC_BACKUPS="$HOME/Library/Mobile Documents/com~apple~CloudDocs/YuvalControl-backups"
+  else
+    YC_BACKUPS="$YC_HOME/backups"
+  fi
+fi
 mkdir -p "$YC_LOGS"
 # Postgres binaries: an explicit PG_BIN, else Postgres.app, else Homebrew, else whatever is on PATH.
 if [ -z "${PG_BIN:-}" ]; then
