@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 export function DemoBadge() {
+  // LOCAL-RUN-01: the owner's own install holds real data, so it carries no demo badge (set at build time).
+  if (process.env.NEXT_PUBLIC_YC_LOCAL_MODE === "1") return null;
   return <span className="rounded-full border border-warning px-3 py-1 text-xs text-warning">נתוני הדגמה</span>;
 }
 export function Card({ children, className = "" }: { children: ReactNode; className?: string }) {

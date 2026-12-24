@@ -1,11 +1,17 @@
 import Link from "next/link";
 import { LoginForm } from "./form";
 import { DemoBadge } from "@/components/ui";
-import { previewDemoLogin } from "@/server/db-url";
-import { DemoLoginButton } from "./demo-button";
+import { localSingleUser, previewDemoLogin } from "@/server/db-url";
+import { DemoLoginButton, LocalLoginButton } from "./demo-button";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ enrolled?: string; invited?: string; reset?: string }> }) {
   const { enrolled, invited, reset } = await searchParams;
+  if (localSingleUser(process.env)) return (
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-6">
+      <h1 className="text-2xl font-bold">כניסה ל־Yuval Control</h1>
+      <LocalLoginButton />
+    </main>
+  );
   return (
     <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-6 p-6">
       <div className="flex items-center justify-between">

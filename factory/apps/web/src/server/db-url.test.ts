@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configuredBaseUrl, mfaEnforced, previewDemoLogin, webDatabaseUrl } from "./db-url";
+import { configuredBaseUrl, isLoopbackHost, localSingleUser, mfaEnforced, previewDemoLogin, webDatabaseUrl } from "./db-url";
 
 const NEON = "postgresql://owner:secret@ep-x-pooler.example.test/neondb?sslmode=require";
 
@@ -29,5 +29,22 @@ describe("Preview database wiring", () => {
     expect(mfaEnforced(true, on as never)).toBe(false);
     expect(mfaEnforced(true, { ...on, VERCEL_ENV: "production" } as never)).toBe(true);
     expect(mfaEnforced(false, {} as never)).toBe(false);
+  });
+});
+
+describe("LOCAL-RUN-01 local single-user mode", () => {
+  const local = { YC_LOCAL_MODE: "1", LOCAL_OWNER_EMAIL: "owner@yuval.local", LOCAL_OWNER_PASSWORD: "x".repeat(24) } as unknown as NodeJS.ProcessEnv;
+  it("needs the flag, an owner and a long password, and never applies on Vercel", () => {
+    expect(localSingleUser(local)).toBe(true);
+    expect(localSingleUser({ ...local, YC_LOCAL_MODE: "0" })).toBe(false);
+    expect(localSingleUser({ ...local, LOCAL_OWNER_PASSWORD: "short" })).toBe(false);
+    expect(localSingleUser({ ...local, VERCEL: "1" })).toBe(false);
+    expect(localSingleUser({ ...local, VERCEL_ENV: "production" })).toBe(false);
+  });
+  it("skips MFA only in that mode, and accepts only loopback hosts", () => {
+    expect(mfaEnforced(true, local)).toBe(false);
+    expect(mfaEnforced(true, {} as NodeJS.ProcessEnv)).toBe(true);
+    for (const h of ["localhost:3000", "127.0.0.1:3000", "[::1]:3000", "localhost"]) expect(isLoopbackHost(h), h).toBe(true);
+    for (const h of ["192.168.1.5:3000", "localhost.evil.test", "", null]) expect(isLoopbackHost(h), String(h)).toBe(false);
   });
 });

@@ -26,7 +26,21 @@ export function previewDemoLogin(env: NodeJS.ProcessEnv): boolean {
   return env.VERCEL_ENV === "preview" && env.PREVIEW_DEMO_LOGIN === "1" && !!env.SEED_DEMO_PASSWORD;
 }
 
-/** MFA applies to MFA roles, except in the Preview demo mode above. */
+/**
+ * LOCAL-RUN-01: a single-user install on the owner's own computer (asked for by Daniel on 2026-12-24). The server
+ * listens on 127.0.0.1 only, never on Vercel, and the one owner account signs in with one click.
+ */
+export function localSingleUser(env: NodeJS.ProcessEnv): boolean {
+  return env.YC_LOCAL_MODE === "1" && !env.VERCEL && !env.VERCEL_ENV && !!env.LOCAL_OWNER_EMAIL && (env.LOCAL_OWNER_PASSWORD ?? "").length >= 24;
+}
+
+/** True only for a request addressed to this computer itself. */
+export function isLoopbackHost(host: string | null): boolean {
+  const h = (host ?? "").toLowerCase().replace(/:\d+$/, "");
+  return h === "localhost" || h === "127.0.0.1" || h === "[::1]";
+}
+
+/** MFA applies to MFA roles, except in the Preview demo mode and the local single-user install above. */
 export function mfaEnforced(roleNeedsMfa: boolean, env: NodeJS.ProcessEnv): boolean {
-  return roleNeedsMfa && !previewDemoLogin(env);
+  return roleNeedsMfa && !previewDemoLogin(env) && !localSingleUser(env);
 }
