@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { btnPrimary, input } from "@/components/ui";
@@ -10,6 +10,9 @@ export function LoginForm() {
   const router = useRouter();
   const [step, setStep] = useState<"password" | "totp" | "enrol">("password");
   const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  // Held in memory only while this screen is open, so the person is signed in right after enrolment.
+  const creds = useRef<{ email: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Form actions reset uncontrolled fields; keep the e-mail after a failed attempt so only the password is retyped.
@@ -17,11 +20,12 @@ export function LoginForm() {
 
   async function onPassword(fd: FormData) {
     setBusy(true); setError(null);
-    const creds = { email: String(fd.get("email")), password: String(fd.get("password")) };
-    const r = await authClient.signIn.email(creds);
+    const c = { email: String(fd.get("email")), password: String(fd.get("password")) };
+    const r = await authClient.signIn.email(c);
     if (r.error?.message === "MFA_ENROLMENT_REQUIRED") {
       // The password was just accepted: start TOTP enrolment with it here instead of asking for it again.
-      const e = await startEnrolmentAction(creds.email, creds.password);
+      creds.current = c;
+      const e = await startEnrolmentAction(c.email, c.password);
       setBusy(false);
       if (!e.ok) return router.push("/mfa/setup");
       setEnrolment({ ticket: e.ticket, secret: e.secret, qrSvg: e.qrSvg, codes: e.backupCodes });
@@ -43,10 +47,23 @@ export function LoginForm() {
     router.replace("/start");
   }
 
+  async function afterEnrolment() {
+    const c = creds.current;
+    creds.current = null;
+    setEnrolment(null);
+    if (!c) return setStep("password");
+    const r = await authClient.signIn.email(c);
+    if ((r.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+      setNotice("האימות הדו־שלבי הופעל. להשלמת הכניסה הקלידו את הקוד הנוכחי מהאפליקציה.");
+      return setStep("totp");
+    }
+    setStep("password");
+  }
+
   if (step === "enrol" && enrolment) return (
     <div className="space-y-3">
       <p className="text-sm text-text-secondary">לתפקיד שלך נדרש אימות דו־שלבי. זה נעשה פעם אחת בלבד.</p>
-      <MfaSetup initial={enrolment} />
+      <MfaSetup initial={enrolment} onEnrolled={afterEnrolment} />
     </div>
   );
   return step === "password" ? (
@@ -60,6 +77,7 @@ export function LoginForm() {
     </form>
   ) : (
     <form action={onTotp} className="space-y-4">
+      {notice && <p role="status" className="text-sm">{notice}</p>}
       <label className="block space-y-1"><span className="text-sm">קוד אימות מהאפליקציה (6 ספרות)</span>
         <input name="code" inputMode="numeric" pattern="\d{6}" required autoComplete="one-time-code" dir="ltr" className={input} autoFocus /></label>
       {error && <p role="alert" className="text-sm text-danger">{error}</p>}

@@ -15,7 +15,7 @@ const MSG: Record<string, string> = {
 /** Pre-session TOTP enrolment (TC-AUTH-02): no session exists until the code is verified. */
 export type Enrolment = { ticket: string; secret: string; qrSvg: string; codes: string[] };
 
-export function MfaSetup({ initial = null }: { initial?: Enrolment | null }) {
+export function MfaSetup({ initial = null, onEnrolled }: { initial?: Enrolment | null; onEnrolled?: () => void }) {
   const router = useRouter();
   // `initial` comes from the login screen, which already checked the password: no second e-mail/password step.
   const [state, setState] = useState<Enrolment | null>(initial);
@@ -38,6 +38,7 @@ export function MfaSetup({ initial = null }: { initial?: Enrolment | null }) {
       if (r.error === "INVALID_TICKET" || r.error === "TOO_MANY_ATTEMPTS") setState(null);
       return setError(MSG[r.error] ?? "הפעולה נכשלה.");
     }
+    if (onEnrolled) return onEnrolled();
     router.replace("/login?enrolled=1");
   }
 

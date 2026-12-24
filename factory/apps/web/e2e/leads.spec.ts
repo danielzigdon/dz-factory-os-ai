@@ -44,8 +44,8 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     expect(secret).toMatch(/^[A-Z2-7]+=*$/);
     await page.getByLabel("קוד מהאפליקציה").fill(totp(secret));
     await page.getByRole("button", { name: "אימות והפעלה" }).click();
+    // Signed in right away: the same screen now asks only for the current code.
     await expect(page.getByRole("status")).toContainText("האימות הדו־שלבי הופעל");
-    await passwordStep(page, MANAGER);
     await page.getByLabel(/קוד אימות/).fill(totp(secret));
     await page.getByRole("button", { name: "אימות" }).click();
     await expect(page.getByRole("heading", { name: "תיבת פניות" })).toBeVisible();
