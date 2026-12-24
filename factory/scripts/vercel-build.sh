@@ -6,4 +6,5 @@ if [ "${VERCEL_ENV:-}" = "production" ]; then echo "Production deploys are not a
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 pnpm --dir "$ROOT" --filter @yc/db generate
 pnpm --dir "$ROOT" --filter @yc/db setup:preview
+if [ "${VERCEL_ENV:-}" = "preview" ]; then (cd "$ROOT/apps/web" && pnpm exec tsx scripts/preview-demo.ts); fi
 pnpm --dir "$ROOT/apps/web" build
