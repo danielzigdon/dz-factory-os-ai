@@ -858,3 +858,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done: Vercel build for factory/apps/web (`apps/web/vercel.json`, `scripts/vercel-build.sh`) refuses Production; on Preview `packages/db/src/preview-setup.ts` runs migrate deploy, roles yc_web/yc_integration + login yc_web_app (secret YC_WEB_DB_PASSWORD), grants.sql and synthetic seed (SEED_DEMO_PASSWORD, never printed). App connects as yc_web_app on Preview; base URL falls back to VERCEL_BRANCH_URL. Simulated twice on a local owner-with-CREATEROLE DB: idempotent, audit DELETE denied. Unit 106/1/9/204.
 - Next: Daniel OK'd 2026-12-22. Vercel project yuval-factory-preview created: root factory/apps/web, Git connected, Ignored Build Step = only pre-production, Neon store linked Preview only, Preview env vars set (secrets: BETTER_AUTH_SECRET, YC_WEB_DB_PASSWORD, INTAKE_HMAC_SECRET, CRON_SECRET; config: SEED_DEMO_PASSWORD, PRIORITY_MODE=mock, AI_DISABLED=1), Vercel Authentication on. Neon region is iad1: before any real data, new DB in Frankfurt + Vercel functions region, delete old only after verifying the new one.
 - Blocked: nothing; first Preview build from this push.
+
+### 2026-12-24 · Claude · PREVIEW-LOGIN-01 READY_FOR_REVIEW
+- Done: login starts TOTP enrolment inline with a QR (7374f6a) and signs in right after (c952597); Preview-only one-click "כניסה מהירה לדמו (מנהל)" that also skips MFA, gated by VERCEL_ENV=preview + PREVIEW_DEMO_LOGIN=1 (da4d694), asked for by Daniel; verified live. Hashed one-time Preview invite (98430b1).
+- Next: ChatGPT review; never set PREVIEW_DEMO_LOGIN outside Preview.
+- Blocked: nothing.
