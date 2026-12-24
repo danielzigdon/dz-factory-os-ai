@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { previewGuard } from "./preview-setup";
+import { inviteRequest, previewGuard } from "./preview-setup";
 
 const NEON = "postgresql://owner:secret@ep-x.example.test/neondb?sslmode=require";
 
@@ -11,5 +11,13 @@ describe("Preview setup guard", () => {
     expect(previewGuard({ ...ok, VERCEL_ENV: "development" } as never)).toMatch(/^skipped/);
     expect(previewGuard({ ...ok, YC_WEB_DB_PASSWORD: "short" } as never)).toMatch(/^refusing/);
     expect(previewGuard({ ...ok, SEED_DEMO_PASSWORD: undefined } as never)).toMatch(/^refusing/);
+  });
+
+  it("accepts an invitation request only as a SHA-256 hash for a demo address", () => {
+    const hash = "a".repeat(64);
+    expect(inviteRequest({ PREVIEW_INVITE_HASH: hash, PREVIEW_INVITE_EMAIL: "Daniel@demo.test" } as never)).toEqual({ hash, email: "daniel@demo.test" });
+    expect(inviteRequest({ PREVIEW_INVITE_HASH: "rawtoken", PREVIEW_INVITE_EMAIL: "daniel@demo.test" } as never)).toBeNull();
+    expect(inviteRequest({ PREVIEW_INVITE_HASH: hash, PREVIEW_INVITE_EMAIL: "real@example.com" } as never)).toBeNull();
+    expect(inviteRequest({} as never)).toBeNull();
   });
 });

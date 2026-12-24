@@ -22,6 +22,36 @@ export function previewGuard(env: NodeJS.ProcessEnv): string | null {
   return null;
 }
 
+/**
+ * Optional one-time invitation so a person can choose their own Preview password. The platform holds only the
+ * token's SHA-256 (PREVIEW_INVITE_HASH); the raw token never reaches the build, its logs or the repository.
+ */
+export function inviteRequest(env: NodeJS.ProcessEnv): { hash: string; email: string } | null {
+  const hash = (env.PREVIEW_INVITE_HASH ?? "").trim().toLowerCase();
+  const email = (env.PREVIEW_INVITE_EMAIL ?? "").trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(hash) || !/^[^@\s]+@demo\.test$/.test(email)) return null;
+  return { hash, email };
+}
+
+async function previewInvitation(url: string, env: NodeJS.ProcessEnv) {
+  const req = inviteRequest(env);
+  if (!req) return;
+  const client = new pg.Client({ connectionString: url });
+  await client.connect();
+  try {
+    const exists = await client.query("SELECT 1 FROM user_invitations WHERE token_hash = $1 UNION ALL SELECT 1 FROM users WHERE email = $2", [req.hash, req.email]);
+    if (exists.rowCount) return console.log("[preview-setup] invitation already used or present");
+    await client.query(
+      `INSERT INTO user_invitations (id, email, role, token_hash, invited_by, expires_at)
+       SELECT gen_random_uuid(), $1, 'manager', $2, id, now() + interval '24 hours' FROM users WHERE email = 'admin@demo.test'`,
+      [req.email, req.hash],
+    );
+    console.log("[preview-setup] invitation ready (24h, manager role)");
+  } finally {
+    await client.end();
+  }
+}
+
 async function main() {
   const why = previewGuard(process.env);
   if (why) {
@@ -48,6 +78,7 @@ async function main() {
     await client.end();
   }
   execFileSync("pnpm", ["exec", "tsx", "src/seed.ts"], { cwd: pkg, env, stdio: "inherit" });
+  await previewInvitation(ownerUrl, process.env);
   console.log("[preview-setup] done");
 }
 
