@@ -8,6 +8,14 @@ async function main() {
   if (process.env.VERCEL_ENV !== "preview") return console.log("[preview-demo] skipped: not a Preview build");
   const db = createDb(process.env.DATABASE_URL_UNPOOLED ?? process.env.DATABASE_URL);
   try {
+    if (!(await db.sparePart.count())) {
+      await db.sparePart.createMany({ data: [
+        { sku: "DEMO-SP-01", name: "מנוע מסוע (דמו)", category: "מסוע ותמסורת", condition: "חדש", quantity: 2, unitPriceMinor: 250000 },
+        { sku: "DEMO-SP-02", name: "פילטר יניקה (דמו)", category: "יניקת אבק ופילטרים", condition: "חדש", quantity: 6, unitPriceMinor: 18000 },
+        { sku: "DEMO-SP-03", name: "פיית אקדח צביעה (דמו)", category: "קו צביעה באבקה", condition: "משומש", quantity: 4, unitPriceMinor: 9000 },
+      ] });
+      console.log("[preview-demo] demo spare parts loaded");
+    }
     if (await db.lead.count()) return console.log("[preview-demo] demo content already present");
     const users = Object.fromEntries((await db.user.findMany({ where: { email: { endsWith: "@demo.test" } } })).map((u) => [u.email, u.id]));
     const manager = users["manager@demo.test"]!, noa = users["noa@demo.test"]!, yoav = users["yoav@demo.test"]!;

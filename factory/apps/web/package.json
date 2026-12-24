@@ -18,6 +18,7 @@
     "@yc/domain": "workspace:*",
     "@yc/integration": "workspace:*",
     "better-auth": "1.7.7",
+    "fflate": "0.8.4",
     "lucide-react": "1.55.0",
     "next": "16.4.6",
     "qrcode": "1.5.4",

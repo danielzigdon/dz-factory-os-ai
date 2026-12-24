@@ -673,6 +673,11 @@ model Supplier {
   id                 String  @id @default(uuid()) @db.Uuid
   name               String  @unique
   prioritySupplierId String? @unique @map("priority_supplier_id")
+  /// IMPORT-01: contact details kept locally (Excel import or manual), never synced to Priority.
+  contactName        String? @map("contact_name")
+  phoneNormalized    String? @map("phone_normalized")
+  emailNormalized    String? @map("email_normalized")
+  notes              String?
   prices             SupplierPrice[]
 
   @@map("suppliers")
@@ -1006,4 +1011,40 @@ model CostSheet {
   order       Order @relation(fields: [orderId], references: [id])
   @@unique([orderId, version])
   @@map("cost_sheets")
+}
+
+/// SPARES-01: machine spare parts (not powder). Quantity changes go through the app and are audited.
+model SparePart {
+  id             String   @id @default(uuid()) @db.Uuid
+  sku            String   @unique
+  name           String
+  makerModel     String?  @map("maker_model")
+  category       String?
+  condition      String?
+  unit           String   @default("יח'")
+  quantity       Int      @default(0)
+  /// Estimated unit price before VAT, in agorot. Optional.
+  unitPriceMinor Int?     @map("unit_price_minor")
+  location       String?
+  notes          String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([category])
+  @@map("spare_parts")
+}
+
+/// IMPORT-01: an Excel upload is parsed into a preview first; nothing is written until a manager confirms it.
+model ImportBatch {
+  id          String    @id @default(uuid()) @db.Uuid
+  kind        String // customers | suppliers | spare_parts
+  fileName    String    @map("file_name")
+  rows        Json
+  summary     Json
+  createdById String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  appliedAt   DateTime? @map("applied_at") @db.Timestamptz
+  appliedById String?   @map("applied_by") @db.Uuid
+
+  @@map("import_batches")
 }

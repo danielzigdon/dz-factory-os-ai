@@ -6,6 +6,7 @@ export const SOURCE_LABEL: Record<string, string> = { website: "אתר", email: 
 export const MATCH_LABEL: Record<string, string> = { exact: "התאמה מלאה", suspected: "חשד לכפילות", none: "ללא התאמה" };
 export const RULE_LABEL: Record<string, string> = { business_id: "ח.פ.", phone: "טלפון", email: "אימייל" };
 export const ERROR_LABEL: Record<string, string> = {
+  IMPORT_TOO_LARGE: "הקובץ גדול מ-2.5MB. אם יש בו תמונות, שמרו עותק בלי תמונות.", NOT_XLSX: "יש להעלות קובץ Excel בפורמט .xlsx.", NO_FILE: "לא נבחר קובץ.", COLUMNS_NOT_FOUND: "לא נמצאו בקובץ העמודות הנדרשות. בדקו את שמות העמודות בשורת הכותרת.", NO_ROWS: "לא נמצאו שורות לייבוא.", TOO_MANY_ROWS: "יותר מדי שורות. אפשר לייבא עד 2,000 שורות בכל פעם.", INVALID_KIND: "יש לבחור מה מייבאים.", ALREADY_APPLIED: "הייבוא הזה כבר נשמר.", STALE_QUANTITY: "הכמות שונתה בינתיים על ידי מישהו אחר. רעננו את המסך.", INVALID_QUANTITY: "כמות לא תקינה.",
   REAUTH_REQUIRED: "נדרש קוד אימות חדש מהאפליקציה.", TOO_MANY_ATTEMPTS: "בוצעו ניסיונות רבים מדי. נסו שוב בעוד כמה דקות.", REAUTH_BUSY: "המערכת עסוקה כרגע. נסו שוב בעוד רגע.",
   FORBIDDEN: "אין הרשאה לפעולה זו.", INVALID_TRANSITION: "מעבר הסטטוס אינו אפשרי מהמצב הנוכחי.",
   CUSTOMER_SEARCH_REQUIRED: "לפני הסמכה יש לחפש לקוח קיים או לקשר לקוח.", DIFFERENT_PRIORITY_CUSTOMERS: "לא ניתן למזג שני לקוחות Priority שונים. נשלחה התראה למנהל.",

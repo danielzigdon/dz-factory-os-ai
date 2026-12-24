@@ -2,6 +2,7 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { LEAD, MANAGER, OPP, PASSWORD, SALES } from "./fixtures";
 import { totp } from "./totp";
+import { strToU8, zipSync } from "fflate";
 
 let secret = "";
 let lastReauth = "";
@@ -25,6 +26,7 @@ async function passwordStep(page: Page, email: string) {
   await page.getByRole("button", { name: "כניסה" }).click();
 }
 const rx = (s: string) => new RegExp(s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+const axe = async (p: Page) => (await new AxeBuilder({ page: p }).withTags(["wcag2a", "wcag2aa", "wcag21aa"]).analyze()).violations;
 const card = (page: Page, name: string) => page.getByRole("listitem").filter({ has: page.getByRole("link", { name }) });
 
 test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
@@ -612,6 +614,35 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
     await expect(page.getByText(/צבעי השפלה \(דמו\).*חסום: .*ספק/)).toBeVisible();
     await expect(page.getByText(/שום פנייה לא נשלחה/)).toBeVisible();
     await expect(page.getByRole("button", { name: /שליחה|שלח/ })).toHaveCount(0);
+  });
+
+  test("IMPORT-01/SPARES-01: an Excel file is previewed, saved once, and the parts show in their own screen", async () => {
+    const shared = ['מק"ט', "תיאור מוצר", "קטגוריה", "כמות במלאי", "E2E-SP-1", "מנוע הדגמה (דמו)", "מסוע", "E2E-SP-2", "פילטר הדגמה (דמו)"];
+    const c = (ref: string, i: number) => `<c r="${ref}" t="s"><v>${i}</v></c>`;
+    const sheet = `<worksheet><sheetData><row r="1">${c("A1", 0)}${c("B1", 1)}${c("C1", 2)}${c("D1", 3)}</row>`
+      + `<row r="2">${c("A2", 4)}${c("B2", 5)}${c("C2", 6)}<c r="D2"><v>3</v></c></row>`
+      + `<row r="3">${c("A3", 7)}${c("B3", 8)}<c r="D3"><v>-1</v></c></row></sheetData></worksheet>`;
+    const file = zipSync({
+      "xl/workbook.xml": strToU8(`<workbook xmlns:r="r"><sheets><sheet name="מלאי" sheetId="1" r:id="rId1"/></sheets></workbook>`),
+      "xl/_rels/workbook.xml.rels": strToU8(`<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>`),
+      "xl/sharedStrings.xml": strToU8(`<sst>${shared.map((x) => `<si><t>${x.replace(/"/g, "&quot;")}</t></si>`).join("")}</sst>`),
+      "xl/worksheets/sheet1.xml": strToU8(sheet),
+    });
+    await page.goto("/import");
+    expect(await axe(page)).toEqual([]);
+    await page.getByLabel("מה מייבאים").selectOption("spare_parts");
+    await page.getByLabel(/קובץ Excel/).setInputFiles({ name: "parts.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from(file) });
+    await page.getByRole("button", { name: "תצוגה מקדימה" }).click();
+    await expect(page.getByRole("heading", { level: 1 })).toContainText("parts.xlsx");
+    await expect(page.getByText("כמות לא תקינה")).toBeVisible();
+    expect(await axe(page)).toEqual([]);
+    await page.getByRole("button", { name: "אישור ושמירה של 1 שורות" }).click();
+    await expect(page.getByRole("status")).toContainText("הייבוא נשמר");
+    await page.getByRole("link", { name: "למסך חלקי החילוף" }).click();
+    const row = page.getByRole("row").filter({ hasText: "E2E-SP-1" });
+    await expect(row).toContainText("3");
+    await expect(page.getByRole("row").filter({ hasText: "E2E-SP-2" })).toHaveCount(0);
+    expect(await axe(page)).toEqual([]);
   });
 
   test("logout ends the session", async () => {

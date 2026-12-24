@@ -13,7 +13,8 @@ export type Action = "read" | "create" | "update" | "assign" | "merge" | "link" 
 export type Resource =
   | "leads" | "customers" | "tasks" | "interactions" | "users" | "settings" | "audit" | "delegations"
   | "quotes" | "approvals" | "supplier_prices" | "price_lists" | "margin" | "cost"
-  | "assistant" | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board" | "integration" | "reports";
+  | "assistant" | "orders" | "work_orders" | "shipments" | "production" | "stock" | "quality" | "tv_board" | "integration" | "reports"
+  | "spare_parts" | "imports";
 
 export interface Grant { resource: Resource; action: Action; scope: Scope }
 
@@ -47,6 +48,8 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("quality", ["read"], "all"),
     ...g("integration", ["read", "update"], "all"),
     ...g("reports", ["read"], "all"),
+    ...g("spare_parts", ["read", "update"], "all"),
+    ...g("imports", ["write"], "all"), // IMPORT-01: Excel import of customers, suppliers and spare parts
   ],
   sales: [ ...g("assistant", ["read"], "own"),
     ...g("leads", ["read", "create", "update"], "own"),
@@ -69,9 +72,10 @@ export const MATRIX: Record<Role, Grant[]> = {
     ...g("production", ["read", "update"], "all"),
     ...g("quality", ["read"], "all"),
     ...g("stock", ["read"], "all"),
+    ...g("spare_parts", ["read"], "all"),
   ],
   operator: [ ...g("assistant", ["read"], "own"),...g("work_orders", ["read"], "all"), ...g("production", ["read", "update"], "own")],
-  warehouse: [ ...g("assistant", ["read"], "own"),...g("stock", ["read", "update"], "all"), ...g("shipments", ["read", "update"], "all"), ...g("orders", ["read"], "all")],
+  warehouse: [ ...g("assistant", ["read"], "own"),...g("stock", ["read", "update"], "all"), ...g("spare_parts", ["read", "update"], "all"), ...g("shipments", ["read", "update"], "all"), ...g("orders", ["read"], "all")],
   quality: [ ...g("assistant", ["read"], "own"),...g("stock", ["read"], "all"), ...g("quality", ["read", "update", "approve"], "all"), ...g("production", ["read"], "all"), ...g("work_orders", ["read"], "all")],
   finance: [ ...g("assistant", ["read"], "own"),
     ...g("orders", ["read"], "all"), ...g("shipments", ["read"], "all"), ...g("quotes", ["read"], "all"),

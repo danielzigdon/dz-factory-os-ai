@@ -863,3 +863,8 @@ Business decisions, hosted verification and actual equipment validation remain o
 - Done: login starts TOTP enrolment inline with a QR (7374f6a) and signs in right after (c952597); Preview-only one-click "כניסה מהירה לדמו (מנהל)" that also skips MFA, gated by VERCEL_ENV=preview + PREVIEW_DEMO_LOGIN=1 (da4d694), asked for by Daniel; verified live. Hashed one-time Preview invite (98430b1).
 - Next: ChatGPT review; never set PREVIEW_DEMO_LOGIN outside Preview.
 - Blocked: nothing.
+
+### 2026-12-24 · Claude · IMPORT-01 + SPARES-01 READY_FOR_REVIEW
+- Done: Excel import (`/import`, manager only, `imports:write`) for customers, suppliers and spare parts: own read-only .xlsx reader on fflate (size caps, no formulas/macros; exceljs rejected: it adds high unzipper + moderate uuid advisories), heading row found by aliases, preview stored in `import_batches` with nothing written, one confirmed transaction re-matches rows, applies once, audited. Customers/suppliers only filled in, never overwritten; spare part by SKU takes the file values; in-file duplicates and invalid ח.פ/phone/email/quantity refused. New `/spare-parts` screen (warehouse/manager edit, stale-count check, prices only with cost:read). Migration `20261224130000_imports_spare_parts`. Demo login can pick a role (877a5d4). Unit 106/2/9/211, Playwright 119/119, typecheck/lint/build clean.
+- Next: ChatGPT review. The owner's spare-parts count file parses 303/303 locally but is real data: it goes only into the real environment after Daniel approves it, never the Preview.
+- Blocked: real environment waits on Daniel's paid-plan decision. Prod audit has 2 pre-existing highs in better-auth (<1.7.16, incl. mysql2), not from this change; upgrade proposed as SEC-05.
