@@ -1,8 +1,8 @@
 // Preview demo content, run by scripts/vercel-build.sh after the Preview database setup. Synthetic only (every name
 // is marked דמו), runs once (skips when any lead exists), and refuses anything but a Vercel Preview build.
 import { createDb } from "@yc/db";
-import { createMockAdapter } from "@yc/integration/mock";
-import { runSync } from "@yc/integration/sync";
+import { createMockAdapter } from "./mock";
+import { runSync } from "./sync";
 
 async function main() {
   if (process.env.VERCEL_ENV !== "preview") return console.log("[preview-demo] skipped: not a Preview build");
