@@ -3,10 +3,13 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { btnPrimary, input } from "@/components/ui";
+import { startEnrolmentAction } from "../mfa/setup/actions";
+import { MfaSetup, type Enrolment } from "../mfa/setup/setup";
 
 export function LoginForm() {
   const router = useRouter();
-  const [step, setStep] = useState<"password" | "totp">("password");
+  const [step, setStep] = useState<"password" | "totp" | "enrol">("password");
+  const [enrolment, setEnrolment] = useState<Enrolment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Form actions reset uncontrolled fields; keep the e-mail after a failed attempt so only the password is retyped.
@@ -14,10 +17,18 @@ export function LoginForm() {
 
   async function onPassword(fd: FormData) {
     setBusy(true); setError(null);
-    const r = await authClient.signIn.email({ email: String(fd.get("email")), password: String(fd.get("password")) });
+    const creds = { email: String(fd.get("email")), password: String(fd.get("password")) };
+    const r = await authClient.signIn.email(creds);
+    if (r.error?.message === "MFA_ENROLMENT_REQUIRED") {
+      // The password was just accepted: start TOTP enrolment with it here instead of asking for it again.
+      const e = await startEnrolmentAction(creds.email, creds.password);
+      setBusy(false);
+      if (!e.ok) return router.push("/mfa/setup");
+      setEnrolment({ ticket: e.ticket, secret: e.secret, qrSvg: e.qrSvg, codes: e.backupCodes });
+      return setStep("enrol");
+    }
     setBusy(false);
     if (r.error) {
-      if (r.error.message === "MFA_ENROLMENT_REQUIRED") return router.push("/mfa/setup");
       if (r.error.message === "ACCOUNT_LOCKED") return setError("החשבון ננעל זמנית לאחר ניסיונות שגויים. נסו שוב בעוד 15 דקות.");
       return setError(r.error.status === 429 ? "יותר מדי ניסיונות בזמן קצר. המתינו מעט ונסו שוב." : "פרטי הכניסה שגויים.");
     }
@@ -32,6 +43,12 @@ export function LoginForm() {
     router.replace("/start");
   }
 
+  if (step === "enrol" && enrolment) return (
+    <div className="space-y-3">
+      <p className="text-sm text-text-secondary">לתפקיד שלך נדרש אימות דו־שלבי. זה נעשה פעם אחת בלבד.</p>
+      <MfaSetup initial={enrolment} />
+    </div>
+  );
   return step === "password" ? (
     <form action={onPassword} className="space-y-4">
       <label className="block space-y-1"><span className="text-sm">אימייל</span>

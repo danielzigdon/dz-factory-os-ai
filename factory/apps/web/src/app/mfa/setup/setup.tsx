@@ -13,9 +13,12 @@ const MSG: Record<string, string> = {
 };
 
 /** Pre-session TOTP enrolment (TC-AUTH-02): no session exists until the code is verified. */
-export function MfaSetup() {
+export type Enrolment = { ticket: string; secret: string; qrSvg: string; codes: string[] };
+
+export function MfaSetup({ initial = null }: { initial?: Enrolment | null }) {
   const router = useRouter();
-  const [state, setState] = useState<{ ticket: string; secret: string; codes: string[] } | null>(null);
+  // `initial` comes from the login screen, which already checked the password: no second e-mail/password step.
+  const [state, setState] = useState<Enrolment | null>(initial);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -24,7 +27,7 @@ export function MfaSetup() {
     const r = await startEnrolmentAction(String(fd.get("email")), String(fd.get("password")));
     setBusy(false);
     if (!r.ok) return setError(MSG[r.error] ?? "הפעולה נכשלה.");
-    setState({ ticket: r.ticket, secret: r.secret, codes: r.backupCodes });
+    setState({ ticket: r.ticket, secret: r.secret, qrSvg: r.qrSvg, codes: r.backupCodes });
   }
   async function verify(fd: FormData) {
     if (!state) return;
@@ -50,8 +53,11 @@ export function MfaSetup() {
   );
   return (
     <form action={verify} className="space-y-4">
-      <p className="text-sm">הוסיפו את המפתח באפליקציית אימות (Google Authenticator, Microsoft Authenticator וכדומה):</p>
-      <code dir="ltr" className="block break-all rounded-input bg-surface-raised p-3 text-sm">{state.secret}</code>
+      <p className="text-sm">סרקו את הקוד באפליקציית אימות בטלפון (Google Authenticator, Microsoft Authenticator וכדומה):</p>
+      <div role="img" aria-label="קוד QR להוספת החשבון לאפליקציית האימות" className="mx-auto w-48 rounded-input bg-white p-2"
+        dangerouslySetInnerHTML={{ __html: state.qrSvg }} />
+      <details className="text-sm"><summary>אי אפשר לסרוק? הקלדת מפתח ידנית</summary>
+        <code dir="ltr" className="mt-2 block break-all rounded-input bg-surface-raised p-3 text-sm">{state.secret}</code></details>
       <details className="text-sm"><summary>קודי גיבוי (שמרו במקום בטוח)</summary>
         <ul dir="ltr" className="mt-2 grid grid-cols-2 gap-1 font-mono">{state.codes.map((c) => <li key={c}>{c}</li>)}</ul></details>
       <label className="block space-y-1"><span className="text-sm">קוד מהאפליקציה</span>

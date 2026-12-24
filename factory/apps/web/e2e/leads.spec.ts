@@ -33,14 +33,14 @@ test.describe.serial("S02 leads inbox (BUILD-P1)", () => {
 
   test("TC-AUTH-02/13: a manager enrols TOTP before any session, then signs in with it", async () => {
     await passwordStep(page, MANAGER);
-    await expect(page).toHaveURL(/\/mfa\/setup/);
-    await page.goto("/leads");
-    await expect(page).toHaveURL(/\/login/); // no session was created
-    await page.goto("/mfa/setup");
-    await page.getByLabel("אימייל").fill(MANAGER);
-    await page.getByLabel("סיסמה").fill(PASSWORD);
-    await page.getByRole("button", { name: "המשך" }).click();
-    secret = (await page.locator("code").innerText()).trim();
+    // The accepted password starts enrolment on the same screen: a QR code, no second e-mail/password step.
+    await expect(page.getByRole("img", { name: /קוד QR/ })).toBeVisible();
+    await expect(page.getByLabel("אימייל")).toHaveCount(0);
+    const other = await ctx.newPage();
+    await other.goto("/leads");
+    await expect(other).toHaveURL(/\/login/); // no session was created
+    await other.close();
+    secret = ((await page.locator("code").textContent()) ?? "").trim();
     expect(secret).toMatch(/^[A-Z2-7]+=*$/);
     await page.getByLabel("קוד מהאפליקציה").fill(totp(secret));
     await page.getByRole("button", { name: "אימות והפעלה" }).click();
