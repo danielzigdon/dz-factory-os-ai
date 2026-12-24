@@ -1,5 +1,5 @@
 import "server-only";
-import { configuredBaseUrl } from "./db-url";
+import { configuredBaseUrl, mfaEnforced } from "./db-url";
 import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
@@ -107,7 +107,7 @@ export const auth = betterAuth({
           const user = await db.user.findUnique({ where: { id: session.userId } });
           if (!user || !user.active) return false; // TC-AUTH-08
           // TC-AUTH-02: an MFA role gets no session at all until TOTP is set up and verified (see mfa-enrol.ts).
-          if (requiresMfa(user.role) && !user.twoFactorEnabled) throw new APIError("FORBIDDEN", { message: "MFA_ENROLMENT_REQUIRED" });
+          if (mfaEnforced(requiresMfa(user.role), process.env) && !user.twoFactorEnabled) throw new APIError("FORBIDDEN", { message: "MFA_ENROLMENT_REQUIRED" });
           return { data: { ...session, expiresAt: await idleExpiry() } };
         },
       },

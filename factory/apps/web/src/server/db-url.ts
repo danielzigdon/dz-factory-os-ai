@@ -17,3 +17,16 @@ export function configuredBaseUrl(env: NodeJS.ProcessEnv): string {
   if (env.VERCEL_ENV === "preview" && env.VERCEL_BRANCH_URL) return `https://${env.VERCEL_BRANCH_URL}`;
   return "";
 }
+
+/**
+ * One-click demo sign-in, asked for by Daniel on 2026-12-24. Only on a Vercel Preview (behind Vercel Authentication,
+ * synthetic data) and only when PREVIEW_DEMO_LOGIN=1. Production and local builds never enable it.
+ */
+export function previewDemoLogin(env: NodeJS.ProcessEnv): boolean {
+  return env.VERCEL_ENV === "preview" && env.PREVIEW_DEMO_LOGIN === "1" && !!env.SEED_DEMO_PASSWORD;
+}
+
+/** MFA applies to MFA roles, except in the Preview demo mode above. */
+export function mfaEnforced(roleNeedsMfa: boolean, env: NodeJS.ProcessEnv): boolean {
+  return roleNeedsMfa && !previewDemoLogin(env);
+}

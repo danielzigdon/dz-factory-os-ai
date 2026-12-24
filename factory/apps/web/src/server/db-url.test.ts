@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { configuredBaseUrl, webDatabaseUrl } from "./db-url";
+import { configuredBaseUrl, mfaEnforced, previewDemoLogin, webDatabaseUrl } from "./db-url";
 
 const NEON = "postgresql://owner:secret@ep-x-pooler.example.test/neondb?sslmode=require";
 
@@ -18,5 +18,16 @@ describe("Preview database wiring", () => {
     expect(configuredBaseUrl({ BETTER_AUTH_URL: "https://set.example.test" } as never)).toBe("https://set.example.test");
     expect(configuredBaseUrl({ VERCEL_ENV: "preview", VERCEL_BRANCH_URL: "b.vercel.app" } as never)).toBe("https://b.vercel.app");
     expect(configuredBaseUrl({ VERCEL_ENV: "production", VERCEL_BRANCH_URL: "b.vercel.app" } as never)).toBe("");
+  });
+
+  it("one-click demo login and the MFA exemption exist only on a Preview that opts in", () => {
+    const on = { VERCEL_ENV: "preview", PREVIEW_DEMO_LOGIN: "1", SEED_DEMO_PASSWORD: "d".repeat(16) };
+    expect(previewDemoLogin(on as never)).toBe(true);
+    expect(previewDemoLogin({ ...on, VERCEL_ENV: "production" } as never)).toBe(false);
+    expect(previewDemoLogin({ ...on, PREVIEW_DEMO_LOGIN: undefined } as never)).toBe(false);
+    expect(previewDemoLogin({ ...on, SEED_DEMO_PASSWORD: undefined } as never)).toBe(false);
+    expect(mfaEnforced(true, on as never)).toBe(false);
+    expect(mfaEnforced(true, { ...on, VERCEL_ENV: "production" } as never)).toBe(true);
+    expect(mfaEnforced(false, {} as never)).toBe(false);
   });
 });

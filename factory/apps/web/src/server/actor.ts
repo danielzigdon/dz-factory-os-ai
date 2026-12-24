@@ -1,4 +1,5 @@
 import "server-only";
+import { mfaEnforced } from "./db-url";
 import { allowed, requiresMfa, type Action, type Actor, type RecordScope, type Resource } from "@yc/domain";
 import { auth } from "./auth";
 import { db } from "./db";
@@ -26,7 +27,7 @@ export async function getActor(headers: Headers, now = new Date()): Promise<Sess
     await db.session.delete({ where: { id: s.session.id } }).catch(() => undefined);
     throw unauthorized("SESSION_MAX_AGE");
   }
-  if (requiresMfa(user.role) && !user.twoFactorEnabled) throw unauthorized("MFA_SETUP_REQUIRED"); // TC-AUTH-13
+  if (mfaEnforced(requiresMfa(user.role), process.env) && !user.twoFactorEnabled) throw unauthorized("MFA_SETUP_REQUIRED"); // TC-AUTH-13
   return { id: user.id, role: user.role, teamId: user.teamId, active: user.active, email: user.email, name: user.name, sessionId: s.session.id };
 }
 
